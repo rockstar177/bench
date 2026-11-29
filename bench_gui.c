@@ -356,6 +356,7 @@ static int let_check(App *a, char *why, size_t n)    /* 0 — норма, 1 — 
     }
     return 0;
 }
+static void et_sync_input_button(App *a, int on);
 static gboolean et_poll_cb(gpointer data)
 {
     App *a = data;
@@ -422,6 +423,15 @@ static gboolean et_poll_cb(gpointer data)
         set_label(a->lbl_prot, "Защиты нагрузки: %s", (*s ? s : "—"));
         snprintf(a->et_abno, sizeof(a->et_abno), "%.15s",s);
     }
+    if (et5410_cmd(&a->et, "CH:SW?", r, sizeof r, 300) > 0)
+    {
+        const char *s = r; if (*s == 'R') s++;
+        if (strcmp(s, "On") == 0)
+            et_sync_input_button(a, 1);
+        else if (strcmp(s, "Off") == 0)
+            et_sync_input_button(a, 0);
+        /* любой другой ответ — кнопку не трогаем */
+    }
     if(a->let_state)
     {
         char why[96];
@@ -460,6 +470,20 @@ static gboolean et_poll_cb(gpointer data)
 }
 
 /* ========================= источник: опрос ========================= */
+static void on_input_toggled(GtkToggleButton *t, gpointer data);
+static void et_sync_input_button(App *a, int on)
+{
+    GtkToggleButton *t = GTK_TOGGLE_BUTTON(a->btn_input);
+    if (gtk_toggle_button_get_active(t) != (gboolean)on) {
+        /* состояние сменили с передней панели — обновляем кнопку, не отправляя команду */
+        g_signal_handlers_block_by_func(t, on_input_toggled, a);
+        gtk_toggle_button_set_active(t, on);
+        g_signal_handlers_unblock_by_func(t, on_input_toggled, a);
+    }
+    gtk_button_set_label(GTK_BUTTON(t), on ? "ВХОД: ON" : "ВХОД: OFF");
+}
+
+static void on_input_toggled(GtkToggleButton *t, gpointer data);   /* объявление: тело ниже, около строки 521 */
 
 static void on_rd_out_toggled(GtkToggleButton *t, gpointer data);
 
