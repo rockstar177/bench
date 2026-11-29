@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a4049"/>
+      <stop offset="1" stop-color="#22262c"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="url(#bg)" stroke="#555c66" stroke-width="4"/>
+  <!-- экран -->
+  <rect x="34" y="40" width="188" height="150" rx="14" fill="#14181c" stroke="#3d444d" stroke-width="3"/>
+  <g stroke="#2a3138" stroke-width="2">
+    <line x1="34" y1="77" x2="222" y2="77"/><line x1="34" y1="115" x2="222" y2="115"/><line x1="34" y1="153" x2="222" y2="153"/>
+    <line x1="81" y1="40" x2="81" y2="190"/><line x1="128" y1="40" x2="128" y2="190"/><line x1="175" y1="40" x2="175" y2="190"/>
+  </g>
+  <!-- напряжение: почти ровное, чуть проседает на ступенях тока -->
+  <polyline points="44,70 80,70 82,74 120,74 122,79 160,79 162,85 212,85"
+            fill="none" stroke="#6ee06e" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- ток: ступени нагрузочного теста -->
+  <polyline points="44,176 80,176 80,150 120,150 120,126 160,126 160,104 212,104"
+            fill="none" stroke="#ff9e3d" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- клеммы -->
+  <circle cx="84" cy="218" r="13" fill="#d84a4a" stroke="#1a1d21" stroke-width="3"/>
+  <circle cx="172" cy="218" r="13" fill="#2b2f36" stroke="#8a929c" stroke-width="4"/>
+  <rect x="112" y="211" width="32" height="14" rx="7" fill="#4a525c"/>
+</svg>
