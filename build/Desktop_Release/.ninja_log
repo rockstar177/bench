@@ -1,8 +1,0 @@
-# ninja log v7
-0	2	1795954873667787332	clean	7adf74806070bde8
-1	31	1795954873969870793	CMakeFiles/bench-gui.dir/et5410.c.o	c24b80494ca21932
-1	32	1795954873970145550	CMakeFiles/bench-gui.dir/serial_port.c.o	b1b05550700a2409
-1	43	1795954873969945675	CMakeFiles/bench-gui.dir/rd6018.c.o	312e225048450886
-1	113	1795954873970064427	CMakeFiles/bench-gui.dir/modbus_rtu.c.o	58ac41ffc2ec9513
-1	318	1795954873968771020	CMakeFiles/bench-gui.dir/bench_gui.c.o	d0966da9d5a683d3
-319	384	1795954874286753751	bench-gui	a4dfa16fadfb9df
