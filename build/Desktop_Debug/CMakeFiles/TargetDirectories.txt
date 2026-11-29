@@ -1,0 +1,7 @@
+/home/katana/Проекты/qt/bench/build/Desktop_Debug/CMakeFiles/bench-gui.dir
+/home/katana/Проекты/qt/bench/build/Desktop_Debug/CMakeFiles/edit_cache.dir
+/home/katana/Проекты/qt/bench/build/Desktop_Debug/CMakeFiles/rebuild_cache.dir
+/home/katana/Проекты/qt/bench/build/Desktop_Debug/CMakeFiles/list_install_components.dir
+/home/katana/Проекты/qt/bench/build/Desktop_Debug/CMakeFiles/install.dir
+/home/katana/Проекты/qt/bench/build/Desktop_Debug/CMakeFiles/install/local.dir
+/home/katana/Проекты/qt/bench/build/Desktop_Debug/CMakeFiles/install/strip.dir
