@@ -13,7 +13,6 @@ add_executable(bench-gui
     rd6018.c
     modbus_rtu.c
     serial_port.c
-    rd6018_wifi.c
 )
 
 target_link_libraries(bench-gui PRIVATE PkgConfig::GTK4)
