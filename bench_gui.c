@@ -922,13 +922,13 @@ static bool et_send(App *a, const char *cmd)
 static void on_tran_start(GtkButton *b, gpointer data)
 {
     (void)b;
-    (void)data;
+    App *a = data;
     g_print("Start\n");
 }
 static void on_tran_stop(GtkButton *b, gpointer data)
 {
     (void)b;
-    (void)data;
+    App *a = data;
     g_print("Stop\n");
 }
 static GtkWidget *build_load_panel(App *a)
