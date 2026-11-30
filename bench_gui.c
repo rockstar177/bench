@@ -38,6 +38,9 @@
 #define LET_STEPS   5        /* шагов в нагрузочном тесте */
 #define RESCAN_US   (5 * G_USEC_PER_SEC)   /* повторный автопоиск отсутствующего прибора */
 
+#define TRAN_TMIN_MS 50
+#define TRAN_TMAX_MS 60000
+
 /* шапка таблицы замеров (моноширинный текст) */
 #define TBL_HEADER \
   "  №  Время     Uн,В    Iн,А   Pн,Вт   Uи,В    Iи,А   Pи,Вт  КПД,%  Примечание\n" \
@@ -97,6 +100,7 @@ typedef struct {
     int    et_have;              /* есть свежий замер */
     char  et_abno[16];
     double let_v0;
+    bool trap_on;
 
     GtkWidget *lbl_id, *lbl_v, *lbl_i, *lbl_p, *lbl_r;
     GtkWidget *lbl_status, *lbl_prot;
@@ -131,6 +135,8 @@ typedef struct {
     GtkWidget *rd_e_v, *rd_e_i, *rd_e_ovp, *rd_e_ocp;
     GtkWidget *rd_btn_out;
     GtkWidget *lbl_scpi, *e_scpi;
+    GtkWidget *e_ta, *e_tb, *e_wa, *e_wb;
+    GtkWidget *btn_tran_start, *btn_tran_stop;
     /* ---------------- общее ---------------- */
     GtkWidget *lbl_eff;
     GtkWidget *tbl_win, *tbl_view;
@@ -907,6 +913,24 @@ static void on_scpi_send(GtkButton *b, gpointer data)
 
 }
 /* панель нагрузки (левая колонка) */
+static bool et_send(App *a, const char *cmd)
+{
+    if(!et5410_ctrl(&a->et,cmd))
+        return false;
+    return true;
+}
+static void on_tran_start(GtkButton *b, gpointer data)
+{
+    (void)b;
+    (void)data;
+    g_print("Start\n");
+}
+static void on_tran_stop(GtkButton *b, gpointer data)
+{
+    (void)b;
+    (void)data;
+    g_print("Stop\n");
+}
 static GtkWidget *build_load_panel(App *a)
 {
     GtkWidget *grid = new_grid();
@@ -966,12 +990,28 @@ static GtkWidget *build_load_panel(App *a)
     a->lbl_prot = left_label("Защиты нагрузки: —");
     gtk_grid_attach(GTK_GRID(grid), a->lbl_prot, 0, row++, 4, 1);
 
-    //GtkWidget *lbl_scpi, *e_scpi;
+    a->e_ta = num_entry("I A, A");
+    a->e_tb = num_entry("I B, A");
+    a->e_wa = num_entry("t A, мс");
+    a->e_wb = num_entry("t B, мс");
+    a->btn_tran_start = gtk_button_new_with_label("Старт динамики");
+    a->btn_tran_stop  = gtk_button_new_with_label("Стоп");
+
+    gtk_grid_attach(GTK_GRID(grid), a->e_ta, 0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), a->e_tb, 1, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), a->e_wa, 2, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), a->e_wb, 3, row++, 1, 1);
+
+    gtk_grid_attach(GTK_GRID(grid), a->btn_tran_start, 0, row++, 4, 1);
+    gtk_grid_attach(GTK_GRID(grid), a->btn_tran_stop,  0, row++, 4, 1);
+
+    g_signal_connect(a->btn_tran_start, "clicked",G_CALLBACK(on_tran_start),a);
+    g_signal_connect(a->btn_tran_stop,  "clicked", G_CALLBACK(on_tran_stop),a);
     a->e_scpi = num_entry("SCPI, напр. LOAD:ABNO?");                 /* поле ввода → сохранили */
     GtkWidget *bscpi = gtk_button_new_with_label("Отправить");      /* кнопка → локальная переменная */
     g_signal_connect(bscpi, "clicked", G_CALLBACK(on_scpi_send), a); /* клик → функция on_scpi_send */
-    gtk_grid_attach(GTK_GRID(grid), a->e_scpi, 0, row,   3, 1);      /* колонка 0, ширина 3 */
-    gtk_grid_attach(GTK_GRID(grid), bscpi,     3, row++, 1, 1);      /* колонка 3, ширина 1, следующая строка */
+    gtk_grid_attach(GTK_GRID(grid), a->e_scpi, 0, row,   2, 1);      /* колонка 0, ширина 3 */
+    gtk_grid_attach(GTK_GRID(grid), bscpi,     2, row++, 1, 1);      /* колонка 3, ширина 1, следующая строка */
 
     a->lbl_scpi = left_label("Ответ: —");
     gtk_grid_attach(GTK_GRID(grid), a->lbl_scpi, 0, row++, 4, 1);
