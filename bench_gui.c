@@ -95,7 +95,7 @@ typedef struct {
     int    et_miss;
     int    et_paused;            /* прибор отпущен в ручной режим */
     int    et_have;              /* есть свежий замер */
-    char et_abno[16];
+    char  et_abno[16];
     double let_v0;
 
     GtkWidget *lbl_id, *lbl_v, *lbl_i, *lbl_p, *lbl_r;
@@ -482,9 +482,6 @@ static void et_sync_input_button(App *a, int on)
     }
     gtk_button_set_label(GTK_BUTTON(t), on ? "ВХОД: ON" : "ВХОД: OFF");
 }
-
-static void on_input_toggled(GtkToggleButton *t, gpointer data);   /* объявление: тело ниже, около строки 521 */
-
 static void on_rd_out_toggled(GtkToggleButton *t, gpointer data);
 
 static void rd_sync_out_button(App *a, int on)
@@ -584,7 +581,28 @@ static void on_set_clicked(GtkButton *b, gpointer data)
 static void on_input_toggled(GtkToggleButton *t, gpointer data)
 {
     App *a = data;
+    char c[48];
     gboolean on = gtk_toggle_button_get_active(t);
+    if(on)
+    {
+        double vpc = entry_num(a->e_vcut);
+        double sc  = entry_num(a->e_scount);
+        if (sc < 1)
+            sc = 1;
+        double vcut = vpc * sc;
+        et5410_ctrl(&a->et, "VOLT:OFF 0.1");
+        if(vcut > 0)
+        {
+            double hw_off = vcut - 0.1 * sc;
+            double hw_on = vcut + 0.3 * sc;
+            snprintf(c, sizeof c, "VOLT:ON %.2f",  hw_on);
+            et5410_ctrl(&a->et, c);
+            snprintf(c, sizeof c, "VOLT:OFF %.2f", hw_off);
+            et5410_ctrl(&a->et, c);
+        }
+        else
+            et5410_ctrl(&a->et, "VOLT:ON 0.1");
+    }
     et5410_ctrl(&a->et, on ? "CH:SW ON" : "CH:SW OFF");
     gtk_button_set_label(GTK_BUTTON(t), on ? "ВХОД: ON" : "ВХОД: OFF");
     if (on) {
