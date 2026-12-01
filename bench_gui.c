@@ -100,7 +100,7 @@ typedef struct {
     int    et_have;              /* есть свежий замер */
     char  et_abno[16];
     double let_v0;
-    bool trap_on;
+    bool tran_on;
 
     GtkWidget *lbl_id, *lbl_v, *lbl_i, *lbl_p, *lbl_r;
     GtkWidget *lbl_status, *lbl_prot;
@@ -916,20 +916,89 @@ static void on_scpi_send(GtkButton *b, gpointer data)
 static bool et_send(App *a, const char *cmd)
 {
     if(!et5410_ctrl(&a->et,cmd))
+    {
+        set_label(a->lbl_status, "Прибор отклонил: %s", cmd);
         return false;
+    }
     return true;
 }
 static void on_tran_start(GtkButton *b, gpointer data)
 {
     (void)b;
     App *a = data;
-    g_print("Start\n");
+    //g_print("Start\n");
+    char c[48];
+    double currentA = entry_num(a->e_ta);
+    double currentB = entry_num(a->e_tb);
+    int timeA = (int) entry_num(a->e_wa);
+    int timeB = (int) entry_num(a->e_wb);
+    //g_print("TA=%.3f TB=%.3f WA=%d WB=%d\n", currentA, currentB, timeA, timeB);
+    if(!et5410_ok(&a->et))
+    {
+        set_label(a->lbl_status, "Нагрузка не подключенна");
+        return;
+    }
+    if(a->let_state)
+    {
+        set_label(a->lbl_status, "Идёт нагрузочный тест");
+        return;
+    }
+    if(currentA <= 0 || currentB <= 0 || currentA > LOAD_IMAX || currentB > LOAD_IMAX)
+    {
+        set_label(a->lbl_status, "Токи от 0 до 40 А");
+        return;
+    }
+    if (timeA < TRAN_TMIN_MS || timeB < TRAN_TMIN_MS || timeA > TRAN_TMAX_MS || timeB > TRAN_TMAX_MS)
+    {
+        set_label(a->lbl_status, "Время от 50 до 60000 мс");
+        return;
+    }
+    double imax = currentA > currentB ? currentA : currentB;
+    if(imax * a->ld_v > 400)
+    {
+        set_label(a->lbl_status, "Мощность %.0f > 400 Вт.", imax * a->ld_v);
+        return;
+    }
+    //set_label(a->lbl_status, "Проверки пройдены");
+    if(imax > 3)
+    {
+        if(!et_send(a, "LOAD:CRANge HIGH"))
+            return;
+    }
+    else
+    {
+        if(!et_send(a, "LOAD:CRANge LOW"))
+            return;
+    }
+    if(!et_send(a, "CH:MODE TRAN")) return;
+    if(!et_send(a, "TRAN:STATe CC")) return;
+    if(!et_send(a, "TRAN:MODE COUT")) return;
+    snprintf(c, sizeof c, "CURR:TA %.3f", currentA);
+    if(!et_send(a, c))
+        return;
+    snprintf(c, sizeof c, "CURR:TB %.3f", currentB);
+    if(!et_send(a, c))
+        return;
+    snprintf(c, sizeof c, "TIME:WA %d", timeA);
+    if(!et_send(a, c))
+        return;
+    snprintf(c, sizeof c, "TIME:WB %d", timeB);
+    if(!et_send(a, c))
+        return;
+    if(!et_send(a,"CH:SW ON"))
+        return;
+    a->tran_on = true;
+    set_label(a->lbl_status, "Динамика: %.3f ↔ %.3f А, %d/%d мс", currentA, currentB, timeA, timeB);
+
 }
 static void on_tran_stop(GtkButton *b, gpointer data)
 {
     (void)b;
     App *a = data;
-    g_print("Stop\n");
+    et_send(a, "CH:SW OFF");
+    et_send(a, "CH:MODE CC");
+    a->tran_on = false;
+    set_label(a->lbl_status, "Динамика остановлена");
 }
 static GtkWidget *build_load_panel(App *a)
 {
