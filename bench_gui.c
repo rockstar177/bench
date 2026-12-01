@@ -99,6 +99,8 @@ typedef struct {
     int    et_paused;            /* прибор отпущен в ручной режим */
     int    et_have;              /* есть свежий замер */
     char  et_abno[16];
+    char et_fan[8];
+    int fan_cnt;
     double let_v0;
     bool tran_on;
 
@@ -341,6 +343,11 @@ static int let_check(App *a, char *why, size_t n)    /* 0 — норма, 1 — 
         snprintf(why, n, "%s", "Источник не отдаёт заданный ток.");
         return 1;
     }
+    if(strcasecmp(a->et_fan, "FAIL") == 0)
+    {
+        snprintf(why, n, "%s", "Вентилятор нагрузки неисправен.");
+        return 1;
+    }
     if (a->et_abno[0] != '\0' && strcmp(a->et_abno, "NONE") != 0)
     {
         snprintf(why, n, "Нагрузка: защита %s", a->et_abno);
@@ -363,6 +370,7 @@ static int let_check(App *a, char *why, size_t n)    /* 0 — норма, 1 — 
     return 0;
 }
 static void et_sync_input_button(App *a, int on);
+static bool et_send(App *a, const char *cmd);
 static gboolean et_poll_cb(gpointer data)
 {
     App *a = data;
@@ -426,8 +434,18 @@ static gboolean et_poll_cb(gpointer data)
     if (et5410_cmd(&a->et, "LOAD:ABNO?", r, sizeof r, 300) > 0)
     {
         const char *s = r; if (*s == 'R') s++;
-        set_label(a->lbl_prot, "Защиты нагрузки: %s", (*s ? s : "—"));
+        set_label(a->lbl_prot, "Защиты нагрузки: %s | Вентилятор: %s", (*s ? s : "—"), (a->et_fan[0] ? a->et_fan : "—"));
         snprintf(a->et_abno, sizeof(a->et_abno), "%.15s",s);
+    }
+    a->fan_cnt ++;
+    if(a->fan_cnt >= 10)
+    {
+        a->fan_cnt = 0;
+        if(et5410_cmd(&a->et, "SELF:FAN?",r,sizeof r, 300)>0)
+        {
+            const char *s = r; if (*s == 'R') s++;
+            snprintf(a->et_fan, sizeof a->et_fan, "%.7s", s);
+        }
     }
     if (et5410_cmd(&a->et, "CH:SW?", r, sizeof r, 300) > 0)
     {
