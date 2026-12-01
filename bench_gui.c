@@ -432,9 +432,9 @@ static gboolean et_poll_cb(gpointer data)
     if (et5410_cmd(&a->et, "CH:SW?", r, sizeof r, 300) > 0)
     {
         const char *s = r; if (*s == 'R') s++;
-        if (strcmp(s, "On") == 0)
+        if (strcasecmp(s, "On") == 0)
             et_sync_input_button(a, 1);
-        else if (strcmp(s, "Off") == 0)
+        else if (strcasecmp(s, "Off") == 0)
             et_sync_input_button(a, 0);
         /* любой другой ответ — кнопку не трогаем */
     }
@@ -477,6 +477,7 @@ static gboolean et_poll_cb(gpointer data)
 
 /* ========================= источник: опрос ========================= */
 static void on_input_toggled(GtkToggleButton *t, gpointer data);
+static void on_tran_stop(GtkButton *b, gpointer data);
 static void et_sync_input_button(App *a, int on)
 {
     GtkToggleButton *t = GTK_TOGGLE_BUTTON(a->btn_input);
@@ -486,6 +487,8 @@ static void et_sync_input_button(App *a, int on)
         gtk_toggle_button_set_active(t, on);
         g_signal_handlers_unblock_by_func(t, on_input_toggled, a);
     }
+    if (!on && a->tran_on)
+        on_tran_stop(NULL, a);
     gtk_button_set_label(GTK_BUTTON(t), on ? "ВХОД: ON" : "ВХОД: OFF");
 }
 static void on_rd_out_toggled(GtkToggleButton *t, gpointer data);
@@ -611,12 +614,19 @@ static void on_input_toggled(GtkToggleButton *t, gpointer data)
     }
     et5410_ctrl(&a->et, on ? "CH:SW ON" : "CH:SW OFF");
     gtk_button_set_label(GTK_BUTTON(t), on ? "ВХОД: ON" : "ВХОД: OFF");
-    if (on) {
+    if (on)
+    {
         a->ah = 0; a->wh = 0;
         a->cap_t = g_get_monotonic_time();
         set_label(a->lbl_cap, "Отдано: 0.0000 А·ч | 0.000 Вт·ч");
-    } else {
+    } else
+    {
         a->cap_t = 0;
+    }
+    if(a->tran_on)
+    {
+        on_tran_stop(NULL, a);
+        return;
     }
 }
 
@@ -636,7 +646,6 @@ static void on_range_toggled(GtkToggleButton *t, gpointer data)
     gtk_button_set_label(GTK_BUTTON(t), high ? "Диапазон тока: грубый (до 40 A)"
                                              : "Диапазон тока: точный (до 3 A)");
 }
-
 static void on_release_toggled(GtkToggleButton *t, gpointer data)
 {
     App *a = data;
@@ -660,6 +669,8 @@ static void on_release_toggled(GtkToggleButton *t, gpointer data)
         a->et_sig[0] = '\0';
         a->et_miss = 0;
         gtk_button_set_label(GTK_BUTTON(t), "Отпустить нагрузку (ручной режим)");
+        if(a->tran_on)
+            on_tran_stop(NULL,a );
         set_label(a->lbl_status, "Управление нагрузкой возвращено ПК");
     }
 }
@@ -804,7 +815,6 @@ static void on_toggle_table(GtkButton *b, gpointer data)
 }
 
 /* ========================= нагрузочный тест ========================= */
-
 static void on_let_start(GtkButton *b, gpointer data)
 {
     (void)b;
@@ -813,6 +823,11 @@ static void on_let_start(GtkButton *b, gpointer data)
     if (a->et_abno[0] != '\0' && strcmp(a->et_abno, "NONE") != 0)
     {
         set_label(a->lbl_status, "Защита нагрузки сработала ранее (%s) — перезапусти ET5410", a->et_abno);
+        return;
+    }
+    if (a->tran_on)
+    {
+        set_label(a->lbl_status, "Идёт динамика -- сначала СТОП");
         return;
     }
     double t = entry_num(a->e_steptime);
@@ -986,7 +1001,10 @@ static void on_tran_start(GtkButton *b, gpointer data)
     if(!et_send(a, c))
         return;
     if(!et_send(a,"CH:SW ON"))
+    {
+        et_sync_input_button(a, 1);
         return;
+    }
     a->tran_on = true;
     set_label(a->lbl_status, "Динамика: %.3f ↔ %.3f А, %d/%d мс", currentA, currentB, timeA, timeB);
 
@@ -998,6 +1016,7 @@ static void on_tran_stop(GtkButton *b, gpointer data)
     et_send(a, "CH:SW OFF");
     et_send(a, "CH:MODE CC");
     a->tran_on = false;
+    et_sync_input_button(a, 0);
     set_label(a->lbl_status, "Динамика остановлена");
 }
 static GtkWidget *build_load_panel(App *a)
