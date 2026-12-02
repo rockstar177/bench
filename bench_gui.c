@@ -103,6 +103,7 @@ typedef struct {
     int fan_cnt;
     double let_v0;
     bool tran_on;
+    gint64 off_end;
 
     GtkWidget *lbl_id, *lbl_v, *lbl_i, *lbl_p, *lbl_r;
     GtkWidget *lbl_status, *lbl_prot;
@@ -139,6 +140,7 @@ typedef struct {
     GtkWidget *lbl_scpi, *e_scpi;
     GtkWidget *e_ta, *e_tb, *e_wa, *e_wb;
     GtkWidget *btn_tran_start, *btn_tran_stop;
+    GtkWidget *e_offdelay;
     /* ---------------- общее ---------------- */
     GtkWidget *lbl_eff;
     GtkWidget *tbl_win, *tbl_view;
@@ -456,6 +458,17 @@ static gboolean et_poll_cb(gpointer data)
             et_sync_input_button(a, 0);
         /* любой другой ответ — кнопку не трогаем */
     }
+    if (a->off_end > 0)
+    {
+        double left = (a->off_end - g_get_monotonic_time())/1e6;
+        if(left > 0)
+            set_label(a->lbl_status, "Автовыкл через %.0f с", left);
+        else
+        {
+            a->off_end = 0;
+            set_label(a->lbl_status, "Автовыкл: время вышло, вход выключен");
+        }
+    }
     if(a->let_state)
     {
         char why[96];
@@ -507,6 +520,11 @@ static void et_sync_input_button(App *a, int on)
     }
     if (!on && a->tran_on)
         on_tran_stop(NULL, a);
+    if (!on)
+    {
+        a->off_end = 0;
+        set_label(a->lbl_status, "Вход выключен");
+    }
     gtk_button_set_label(GTK_BUTTON(t), on ? "ВХОД: ON" : "ВХОД: OFF");
 }
 static void on_rd_out_toggled(GtkToggleButton *t, gpointer data);
@@ -629,6 +647,23 @@ static void on_input_toggled(GtkToggleButton *t, gpointer data)
         }
         else
             et5410_ctrl(&a->et, "VOLT:ON 0.1");
+        int t = (int)entry_num(a->e_offdelay);
+        if (t < 0)
+            t = 0;
+        if (t > 60000)
+            t = 60000;
+        if(t > 0)
+        {
+            a->off_end = g_get_monotonic_time() + (gint64)t * 1000000;
+            set_label(a->lbl_status, "Вход выключится через %d с", t);
+        }
+        else
+        {
+            a->off_end = 0;
+            set_label(a->lbl_status, "");
+        }
+        snprintf(c, sizeof c, "TIME:OFFDelay %d",t);
+        et5410_ctrl(&a->et, c);
     }
     et5410_ctrl(&a->et, on ? "CH:SW ON" : "CH:SW OFF");
     gtk_button_set_label(GTK_BUTTON(t), on ? "ВХОД: ON" : "ВХОД: OFF");
@@ -1077,6 +1112,9 @@ static GtkWidget *build_load_panel(App *a)
     a->e_scount = num_entry("банок S (пусто=1)");
     gtk_grid_attach(GTK_GRID(grid), a->e_vcut,   0, row,   2, 1);
     gtk_grid_attach(GTK_GRID(grid), a->e_scount, 2, row++, 2, 1);
+
+    a->e_offdelay = num_entry("Автовыкл, с (0 = нет)");
+    gtk_grid_attach(GTK_GRID(grid), a->e_offdelay, 0, row++, 4, 1);
 
     a->lbl_cap = left_label("Отдано: 0.0000 А·ч | 0.000 Вт·ч");
     gtk_grid_attach(GTK_GRID(grid), a->lbl_cap, 0, row++, 4, 1);
