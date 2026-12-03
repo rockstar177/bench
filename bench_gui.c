@@ -104,6 +104,8 @@ typedef struct {
     double let_v0;
     bool tran_on;
     gint64 off_end;
+    bool scan; //— идёт ли поиск порога;
+    double sc_start, sc_step;
 
     GtkWidget *lbl_id, *lbl_v, *lbl_i, *lbl_p, *lbl_r;
     GtkWidget *lbl_status, *lbl_prot;
@@ -141,6 +143,7 @@ typedef struct {
     GtkWidget *e_ta, *e_tb, *e_wa, *e_wb;
     GtkWidget *btn_tran_start, *btn_tran_stop;
     GtkWidget *e_offdelay;
+    GtkWidget *e_sc_start, *e_sc_step, *e_sc_end;
     /* ---------------- общее ---------------- */
     GtkWidget *lbl_eff;
     GtkWidget *tbl_win, *tbl_view;
@@ -149,6 +152,13 @@ typedef struct {
 } App;
 
 /* ========================= вспомогательное ========================= */
+
+static double let_cur_at(App *a, int idx)
+{
+    if(a->scan)
+        return (a->sc_start+idx*a->sc_step);
+    return a->let_cur[idx];
+}
 
 static void set_label(GtkWidget *l, const char *fmt, ...)
 {
@@ -364,11 +374,26 @@ static int let_check(App *a, char *why, size_t n)    /* 0 — норма, 1 — 
             return 0;
         }
     }
-    if(a->let_v0 > 0 && a->ld_v < (0.5*a->let_v0))
+    if (a->let_v0 == 0)
     {
-        snprintf(why, n, "Источник отключился: U=%.2f В при %.2f А.", a->ld_v,a->ld_i);
+        double elapsed = (g_get_monotonic_time() - a->let_t0) / 1e6;
+        if (elapsed > 2)
+        {
+            if (a->ld_v < 0.5)
+            {
+                snprintf(why, n, "Источник не подаёт напряжение");
+                return 1;
+            }
+            a->let_v0 = a->ld_v;
+        }
+        return 0;
+    }
+    if (a->ld_v < 0.5 * a->let_v0)
+    {
+        snprintf(why, n, "Источник отключился: U=%.2f В при %.2f А.", a->ld_v, a->ld_i);
         return 1;
     }
+    return 0;
     return 0;
 }
 static void et_sync_input_button(App *a, int on);
@@ -474,6 +499,11 @@ static gboolean et_poll_cb(gpointer data)
         char why[96];
         if(let_check(a,why, sizeof why))
         {
+            double cur = 0, prev = 0;
+            cur = let_cur_at(a, a->let_idx);
+            prev = a->let_idx > 0 ? let_cur_at(a, a->let_idx - 1) : 0;
+            if(a->scan)
+                snprintf(why, sizeof why, "Порог между %.3f и %.3f А", prev, cur);
             tbl_append(a,why);
             let_finish(a,why);
         }
@@ -485,22 +515,30 @@ static gboolean et_poll_cb(gpointer data)
         if (elapsed >= a->let_time) {
             char note[64];
             snprintf(note, sizeof note, "тест: шаг %d, Iуст=%.3f A",
-                     a->let_idx + 1, a->let_cur[a->let_idx]);
+                     a->let_idx + 1, let_cur_at(a, a->let_idx));
             tbl_append(a, note);
             a->let_idx++;
             if (a->let_idx >= a->let_n) {
-                let_finish(a, "Тест завершён");
+                if (a->scan)
+                {
+                    char msg[64];
+                    snprintf(msg, sizeof msg, "Порог выше %.3f А", let_cur_at(a,a->let_n - 1));
+                    tbl_append(a, msg);
+                    let_finish(a, msg);
+                }
+                else
+                    let_finish(a, "Тест завершён");
             } else {
-                char c[48]; snprintf(c, sizeof c, "CURR:CC %.3f", a->let_cur[a->let_idx]);
+                char c[48]; snprintf(c, sizeof c, "CURR:CC %.3f", let_cur_at(a, a->let_idx));
                 et5410_ctrl(&a->et, c);
                 a->let_t0 = g_get_monotonic_time();
                 set_label(a->lbl_status, "Шаг %d/%d: %.3f A",
-                          a->let_idx + 1, a->let_n, a->let_cur[a->let_idx]);
+                          a->let_idx + 1, a->let_n, let_cur_at(a, a->let_idx));
             }
         } else {
             double left = a->let_time - elapsed;
             set_label(a->lbl_status, "Шаг %d/%d: %.3f A, осталось %.0f c",
-                      a->let_idx + 1, a->let_n, a->let_cur[a->let_idx], left < 0 ? 0 : left);
+                      a->let_idx + 1, a->let_n, let_cur_at(a, a->let_idx), left < 0 ? 0 : left);
         }
     }
     return G_SOURCE_CONTINUE;
@@ -866,7 +904,8 @@ static void on_toggle_table(GtkButton *b, gpointer data)
     if (gtk_widget_get_visible(a->tbl_win)) gtk_widget_set_visible(a->tbl_win, FALSE);
     else                                    gtk_window_present(GTK_WINDOW(a->tbl_win));
 }
-
+static void let_begin(App *a, double t);
+static void on_scan_start(GtkButton *b, gpointer data);
 /* ========================= нагрузочный тест ========================= */
 static void on_let_start(GtkButton *b, gpointer data)
 {
@@ -892,27 +931,64 @@ static void on_let_start(GtkButton *b, gpointer data)
     }
     if (a->let_n == 0) { set_label(a->lbl_status, "Задай хотя бы один ток > 0"); return; }
     if (t < 0)         { set_label(a->lbl_status, "Время не может быть отрицательным"); return; }
+    a->scan = false;
+    let_begin(a, t);
+}
+static void on_scan_start(GtkButton *b, gpointer data)
+{
+    (void)b;
+    App *a = data;
 
+    /* 1. общие проверки — скопируй из on_let_start:
+          нагрузка подключена, ABNO = NONE, не идёт динамика.
+          Плюс: if (a->let_state) → «Идёт тест» */
+
+    /* 2. прочитать поля */
+    double start = entry_num(a->e_sc_start);
+    double step  = entry_num(a->e_sc_step);
+    double end   = entry_num(a->e_sc_end);
+    double t     = entry_num(a->e_steptime);
+
+    /* 3. проверки значений — каждая: set_label + return
+          start > 0, step > 0, end > start, end <= LOAD_IMAX,
+          t >= 3, end * a->ld_v <= 400 */
+
+    /* 4. запомнить и посчитать число ступеней */
+    a->sc_start = start;
+    a->sc_step  = step;
+    a->let_n = (int)((end - start) / step + 1e-6) + 1;
+
+    /* 5. запуск */
+    a->scan = true;
+    let_begin(a, t);
+}
+static void let_begin(App *a, double t)
+{
+    if (a->ld_v < 0.5)
+    {
+        set_label(a->lbl_status, "Источник не подаёт напряжение");
+        a->scan = false;
+        return;
+    }
     a->let_time = t; a->let_idx = 0; a->let_state = 1;
     set_mode(a, 0, "CC");
 
     /* токи > 3 А — только в грубом диапазоне; ставим после смены режима */
     double imax = 0;
-    for (int k = 0; k < a->let_n; k++) if (a->let_cur[k] > imax) imax = a->let_cur[k];
+    for (int k = 0; k < a->let_n; k++) if (let_cur_at(a, k) > imax) imax = let_cur_at(a, k);
     if (imax > 3.0) {
         if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->btn_range)))
             et5410_ctrl(&a->et, "LOAD:CRANge HIGH");
         else
             gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(a->btn_range), TRUE);
     }
-
-    char c[48]; snprintf(c, sizeof c, "CURR:CC %.3f", a->let_cur[0]);
+    char c[48]; snprintf(c, sizeof c, "CURR:CC %.3f", let_cur_at(a, 0));
     et5410_ctrl(&a->et, c);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(a->btn_input), TRUE);   /* -> CH:SW ON */
     a->let_t0 = g_get_monotonic_time();
     gtk_widget_set_sensitive(a->btn_let_start, FALSE);
-    if (t > 0) set_label(a->lbl_status, "Шаг 1/%d: %.3f A, %.0f c/шаг", a->let_n, a->let_cur[0], t);
-    else       set_label(a->lbl_status, "Ток %.3f A (время 0 = бесконечно, жми «Стоп»)", a->let_cur[0]);
+    if (t > 0) set_label(a->lbl_status, "Шаг 1/%d: %.3f A, %.0f c/шаг", a->let_n, let_cur_at(a, 0), t);
+    else       set_label(a->lbl_status, "Ток %.3f A (время 0 = бесконечно, жми «Стоп»)", let_cur_at(a, 0));
 }
 
 static void on_let_stop(GtkButton *b, gpointer data) { (void)b; let_finish((App*)data, "Остановлено"); }
@@ -1247,6 +1323,15 @@ static GtkWidget *build_bottom(App *a)
     gtk_grid_attach(GTK_GRID(grid), a->e_steptime, LET_STEPS, row++, 1, 1);
 
     a->btn_let_start = gtk_button_new_with_label("Старт теста");
+    a->e_sc_start = num_entry("Старт, А");
+    a->e_sc_step  = num_entry("Шаг, А");
+    a->e_sc_end   = num_entry("Стоп, А");
+    GtkWidget *bscan = gtk_button_new_with_label("Поиск порога");
+    g_signal_connect(bscan, "clicked", G_CALLBACK(on_scan_start), a);
+    gtk_grid_attach(GTK_GRID(grid), a->e_sc_start, 0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), a->e_sc_step,  1, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), a->e_sc_end,   2, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), bscan,         3, row++, 3, 1);
     a->btn_let_stop  = gtk_button_new_with_label("Стоп");
     g_signal_connect(a->btn_let_start, "clicked", G_CALLBACK(on_let_start), a);
     g_signal_connect(a->btn_let_stop,  "clicked", G_CALLBACK(on_let_stop),  a);
