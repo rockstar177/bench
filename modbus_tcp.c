@@ -1,6 +1,6 @@
 #include "modbus_rtu.h"
 #include <string.h>
-
+#include <stdio.h>
 int mb_tcp_transact(modbus_t *mb, const uint8_t *req, int req_len, uint8_t *resp, int resp_len)
 {
     unsigned char hdr[7];
@@ -45,7 +45,7 @@ int mb_open_tcp(modbus_t *mb, const char *host, int port)
     mb->use_tcp = 1;
     mb->tid = 0;
     mb->timeout_ms = 1000;
-    if (tcp_open(&mb->tcp, host, port) != 0)
+    if(tcp_open(&mb->tcp, host, port) != 0)
         return MB_ERR_IO;
     return MB_OK;
 }

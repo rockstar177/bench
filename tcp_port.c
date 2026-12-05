@@ -2,12 +2,12 @@
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <stdio.h>
-#include <stdlib.h>
+#include <errno.h>
 #include <unistd.h>
 #include <netdb.h>
 #include <sys/select.h>
 #include <time.h>
-
+#include <fcntl.h>
 int tcp_open(tcp_port_t *p, const char *host, int port)
 {
     struct addrinfo hints = {0};         /* «подсказки»: что ищем */
@@ -27,14 +27,27 @@ int tcp_open(tcp_port_t *p, const char *host, int port)
         freeaddrinfo(res);
         return -2;
     }
+    int flags = fcntl(p->fd, F_GETFL, 0);
+    fcntl(p->fd, F_SETFL, flags | O_NONBLOCK);       /* connect не будет ждать */
 
-    if (connect(p->fd, res->ai_addr, res->ai_addrlen) != 0)
-    {
-        close(p->fd); p->fd = -1;
-        freeaddrinfo(res);
-        return -3;                       /* не подключились */
+    int rc = connect(p->fd, res->ai_addr, res->ai_addrlen);
+    freeaddrinfo(res);
+    if (rc != 0 && errno != EINPROGRESS) { tcp_close(p); return -3; }
+
+    if (rc != 0) {                                   /* соединение идёт — ждём до 1,5 с */
+        fd_set wf;
+        FD_ZERO(&wf);
+        FD_SET(p->fd, &wf);                          /* набор НА ЗАПИСЬ */
+        struct timeval tv = { 1, 500000 };
+        if (select(p->fd + 1, NULL, &wf, NULL, &tv) <= 0) { tcp_close(p); return -4; }
+
+        int err = 0;
+        socklen_t len = sizeof err;
+        getsockopt(p->fd, SOL_SOCKET, SO_ERROR, &err, &len);
+        if (err != 0) { tcp_close(p); return -5; }   /* порт закрыт или хост недоступен */
     }
-    freeaddrinfo(res);                   /* результат больше не нужен */
+
+    fcntl(p->fd, F_SETFL, flags);                    /* обратно в блокирующий режим */
     return 0;
 }
 void tcp_close(tcp_port_t *p)
@@ -73,19 +86,17 @@ int  tcp_read (tcp_port_t *p, void *buf, int n, int timeout_ms)  /* скольк
         fd_set rf;
         FD_ZERO(&rf);            /* очистить набор */
         FD_SET(p->fd, &rf);      /* добавить наш сокет */
-        if (select(p->fd + 1, &rf, NULL, NULL, &tv) <= 0)
-            break;
+        if (select(p->fd + 1, &rf, NULL, NULL, &tv) <= 0) break;
         int r = recv(p->fd, buffer + total, n - total, 0);
         if (r == 0)
-            return -1;
+            return -1;          /* донгл закрыл соединение */
         if (r < 0)
             break;
-        total += (size_t)r;
+        total += r;
     }
     return total;
 }
 int  tcp_ok(tcp_port_t *p)
 {
-    //tcp_ok: вернуть p->fd >= 0;
     return p->fd >= 0;
 }

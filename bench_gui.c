@@ -133,6 +133,7 @@ typedef struct {
     gint64 rd_last_scan;
     int    rd_miss;
     int    rd_have;
+    char rd_host[64];
     rd6018_status_t rs;
 
     GtkWidget *rd_lbl_id, *rd_lbl_v, *rd_lbl_i, *rd_lbl_p;
@@ -144,6 +145,7 @@ typedef struct {
     GtkWidget *btn_tran_start, *btn_tran_stop;
     GtkWidget *e_offdelay;
     GtkWidget *e_sc_start, *e_sc_step, *e_sc_end;
+    GtkWidget *rd_e_host;
     /* ---------------- общее ---------------- */
     GtkWidget *lbl_eff;
     GtkWidget *tbl_win, *tbl_view;
@@ -282,6 +284,15 @@ static int et_try_connect(App *a)
 static int rd_try_connect(App *a)
 {
     gint64 t_now = g_get_monotonic_time();
+    if (a->rd_host[0] != '\0') {                              /* Wi-Fi */
+        if (t_now - a->rd_last_scan < 2 * G_USEC_PER_SEC) return 0;
+        a->rd_last_scan = t_now;
+        if (rd6018_open_tcp(&a->rd, a->rd_host, 502, 1) == MB_OK) {
+            snprintf(a->rd_portname, sizeof a->rd_portname, "%s", a->rd_host);
+            return 1;
+        }
+        return 0;
+    }
     if (a->rd_env) {
         if (t_now - a->rd_last_scan < 2 * G_USEC_PER_SEC) return 0;
         a->rd_last_scan = t_now;
@@ -564,6 +575,21 @@ static void et_sync_input_button(App *a, int on)
         set_label(a->lbl_status, "Вход выключен");
     }
     gtk_button_set_label(GTK_BUTTON(t), on ? "ВХОД: ON" : "ВХОД: OFF");
+}
+
+static void on_wifi_connect(GtkButton *b, gpointer data)
+{
+    (void) b;
+    App* a = data;
+    if(a->rd_conn)
+        rd6018_close(&a->rd);
+    a->rd_conn = 0;
+    a->rd_have = 0;
+    a->rd_last_scan = 0;
+    a->rd_sig[0] = '\0';
+    set_label(a->rd_lbl_status, "Переподключение...");
+    snprintf(a->rd_host, sizeof a->rd_host, "%s", gtk_editable_get_text(GTK_EDITABLE(a->rd_e_host)));
+    g_strstrip(a->rd_host);
 }
 static void on_rd_out_toggled(GtkToggleButton *t, gpointer data);
 
@@ -1255,6 +1281,13 @@ static GtkWidget *build_rd_panel(App *a)
     a->rd_lbl_id = left_label("Источник: поиск...");
     gtk_label_set_ellipsize(GTK_LABEL(a->rd_lbl_id), PANGO_ELLIPSIZE_END);
     gtk_grid_attach(GTK_GRID(grid), a->rd_lbl_id, 0, row++, 4, 1);
+
+    a->rd_e_host = num_entry("Хост Wi-Fi (пусто = USB)");
+    gtk_grid_attach(GTK_GRID(grid), a->rd_e_host, 0, row, 3, 1);
+
+    GtkWidget *bconn = gtk_button_new_with_label("Подключить");
+    gtk_grid_attach(GTK_GRID(grid), bconn, 3, row++, 1, 1);
+    g_signal_connect(bconn, "clicked", G_CALLBACK(on_wifi_connect), a);
 
     a->rd_lbl_v = readout(); a->rd_lbl_i = readout(); a->rd_lbl_p = readout();
     a->rd_lbl_mode = readout();
