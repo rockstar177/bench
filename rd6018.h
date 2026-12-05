@@ -43,6 +43,7 @@ typedef struct {
 
 /* открыть порт и проверить, что на нём RD6018. 0 = ок, иначе MB_ERR_*, RD6018_ERR_OPEN или RD6018_ERR_MODEL */
 int  rd6018_open(rd6018_t *rd, const char *dev, int baud, uint8_t addr);
+int  rd6018_open_tcp(rd6018_t *rd, const char *host, int port, uint8_t addr);
 void rd6018_close(rd6018_t *rd);
 
 /* прочитать все «живые» регистры одним запросом */

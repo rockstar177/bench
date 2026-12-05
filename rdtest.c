@@ -19,7 +19,7 @@
 #include <time.h>
 #include <locale.h>
 #include "rd6018.h"
-
+#include "modbus_rtu.h"
 #ifdef _WIN32
   #define DEV_DEFAULT "COM3"
 #else
@@ -78,11 +78,16 @@ int main(int argc, char **argv)
         dev = argv[ai++];
 
     rd6018_t rd;
-    int err = rd6018_open(&rd, dev, 115200, 1);
-    if (err) { fprintf(stderr, "%s: %s\n", dev, rd6018_strerror(err)); return 1; }
+    const char *host = getenv("RD6018_HOST");   /* задан — по сети, нет — по USB */
+    int err;
+    if (host)
+        err = rd6018_open_tcp(&rd, host, 502, 1);
+    else
+        err = rd6018_open(&rd, dev, 115200, 1);
+    const char *where = host ? host : dev;      /* что печатать в сообщениях */
+    if (err) { fprintf(stderr, "%s: %s\n", where, rd6018_strerror(err)); return 1; }
     printf("RD6018 на %s, серийный %u, прошивка %d.%02d\n\n",
-           dev, rd.serial, rd.fw / 100, rd.fw % 100);
-
+           where, rd.serial, rd.fw / 100, rd.fw % 100);
     const char *cmd = ai < argc ? argv[ai++] : "status";
     int rc = 0;
 

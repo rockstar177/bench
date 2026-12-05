@@ -13,8 +13,11 @@ add_executable(bench-gui
     rd6018.c
     modbus_rtu.c
     serial_port.c
+    tcp_port.c
+    modbus_tcp.c
+    modbus_tcp.c
 )
-
+add_executable(rdtest rdtest.c rd6018.c modbus_rtu.c modbus_tcp.c serial_port.c tcp_port.c)
 target_link_libraries(bench-gui PRIVATE PkgConfig::GTK4)
 target_compile_options(bench-gui PRIVATE -Wall -Wextra)
 

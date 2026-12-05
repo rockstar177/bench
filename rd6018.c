@@ -54,10 +54,32 @@ int rd6018_open(rd6018_t *rd, const char *dev, int baud, uint8_t addr)
     if (rd->model != RD6018_ID) { rd6018_close(rd); return RD6018_ERR_MODEL; }
     return MB_OK;
 }
+int rd6018_open_tcp(rd6018_t *rd, const char *host, int port, uint8_t addr)
+{
+    rd->addr = addr ? addr : 1;
+    if (mb_open_tcp(&rd->mb, host, port) != MB_OK) return RD6018_ERR_OPEN;
+    rd->mb.port    = PORT_BAD;   /* memset сделал 0, а 0 — настоящий дескриптор (stdin) */
+    rd->mb.retries = 1;
+    rd->mb.debug   = getenv("RD6018_DEBUG") != NULL;
+    /* проверка ID без повторов: при автопоиске порт может оказаться чужим */
+    uint16_t r[4];
+    rd->mb.retries = 0;
+    int err = mb_read_regs(&rd->mb, rd->addr, REG_MODEL, 4, r);
+    rd->mb.retries = 1;
+    if (err != MB_OK) { rd6018_close(rd); return err; }
 
+    rd->model  = r[0];
+    rd->serial = (uint32_t)r[1] << 16 | r[2];
+    rd->fw     = r[3];
+    if (rd->model != RD6018_ID) { rd6018_close(rd); return RD6018_ERR_MODEL; }
+    return MB_OK;
+}
 void rd6018_close(rd6018_t *rd)
 {
-    port_close(rd->mb.port);
+    if (rd->mb.use_tcp)
+        tcp_close(&rd->mb.tcp);
+    else
+        port_close(rd->mb.port);
     rd->mb.port = PORT_BAD;
 }
 

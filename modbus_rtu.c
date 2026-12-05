@@ -56,7 +56,10 @@ static int with_retries(modbus_t *mb, uint8_t *req, int req_len, uint8_t *resp, 
     for (int attempt = 0; attempt <= mb->retries; attempt++) {
         uint8_t r[16];                    /* transact портит req (дописывает CRC) — работаем с копией */
         for (int i = 0; i < req_len; i++) r[i] = req[i];
-        err = transact(mb, r, req_len, resp, resp_len);
+        if (mb->use_tcp)
+            err = mb_tcp_transact(mb, r, req_len, resp, resp_len - 2);
+        else
+            err = transact(mb, r, req_len, resp, resp_len);
         if (err == MB_OK || err == MB_ERR_EXC) break;   /* исключение — осмысленный отказ, не повторяем */
     }
     return err;

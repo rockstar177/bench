@@ -2,3 +2,5 @@ build/
 CMakeLists.txt.user
 *.o
 .qtcreator/
+rdtest
+tcp_test

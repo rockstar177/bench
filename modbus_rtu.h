@@ -8,6 +8,8 @@
 
 #include <stdint.h>
 #include "serial_port.h"
+#include <stdbool.h>
+#include "tcp_port.h"
 
 /* коды возврата */
 #define MB_OK          0
@@ -24,6 +26,9 @@ typedef struct {
     int    retries;        /* повторов после неудачи, по умолчанию 1 */
     int    debug;          /* 1 = печатать кадры в stderr */
     int    last_exc;       /* код последнего исключения Modbus */
+    bool   use_tcp;        /* 0 — RTU через порт, 1 — TCP */
+    tcp_port_t tcp;
+    uint16_t tid;          /* номер транзакции, растёт с каждым запросом */
 } modbus_t;
 
 uint16_t mb_crc16(const uint8_t *p, int n);
@@ -35,5 +40,8 @@ int mb_read_regs(modbus_t *mb, uint8_t addr, uint16_t reg, uint16_t count, uint1
 int mb_write_reg(modbus_t *mb, uint8_t addr, uint16_t reg, uint16_t value);
 
 const char *mb_strerror(int err);
+
+int mb_tcp_transact(modbus_t *mb, const uint8_t *req, int req_len, uint8_t *resp, int resp_len);
+int mb_open_tcp(modbus_t *mb, const char *host, int port);
 
 #endif
