@@ -124,6 +124,10 @@ typedef struct {
     double let_cur[LET_STEPS];
     double let_time;
     gint64 let_t0;
+    GtkWidget *e_short_t;
+    gint64 short_armed, short_end;   /* моменты времени, мкс, как let_t0 */
+    bool   short_on;
+    double short_imax;
 
     /* ---------------- источник RD6018 ---------------- */
     rd6018_t   rd;
@@ -147,6 +151,7 @@ typedef struct {
     GtkWidget *e_offdelay;
     GtkWidget *e_sc_start, *e_sc_step, *e_sc_end;
     GtkWidget *rd_e_host;
+
     /* ---------------- общее ---------------- */
     GtkWidget *lbl_eff;
     GtkWidget *tbl_win, *tbl_view;
@@ -375,6 +380,11 @@ static int let_check(App *a, char *why, size_t n)    /* 0 — норма, 1 — 
         snprintf(why, n, "%s", "Источник не отдаёт заданный ток.");
         return 1;
     }
+    if (a->rd_have && !a->rs.output)
+    {
+        snprintf(why, n, "Выход Riden выключен");
+        return 1;
+    }
     if(strcasecmp(a->et_fan, "FAIL") == 0)
     {
         snprintf(why, n, "%s", "Вентилятор нагрузки неисправен.");
@@ -418,6 +428,7 @@ static int let_check(App *a, char *why, size_t n)    /* 0 — норма, 1 — 
 }
 static void et_sync_input_button(App *a, int on);
 static bool et_send(App *a, const char *cmd);
+static void short_stop(App *a, const char *why);
 static gboolean et_poll_cb(gpointer data)
 {
     App *a = data;
@@ -461,7 +472,20 @@ static gboolean et_poll_cb(gpointer data)
                 }
                 set_label(a->lbl_cap, "Отдано: %.4f А·ч | %.3f Вт·ч", a->ah, a->wh);
             }
-
+            if (a->short_on)
+            {
+                if (a->ld_i > a->short_imax)
+                    a->short_imax = a->ld_i;
+                if (a->rd_have && !a->rs.output)
+                    short_stop(a, "Выход блока питания выключен");
+                else if (g_get_monotonic_time() >= a->short_end)
+                    short_stop(a, "Завершён");
+                else
+                {
+                    double left = (a->short_end - g_get_monotonic_time()) / 1e6;
+                    set_label(a->lbl_status, "КЗ: осталось %.0f с, I = %.3f А", left, a->ld_i);
+                }
+            }
             /* защита АКБ от переразряда */
             double vpc = entry_num(a->e_vcut);
             double sc  = entry_num(a->e_scount); if (sc < 1) sc = 1;
@@ -572,6 +596,64 @@ static gboolean et_poll_cb(gpointer data)
 }
 
 /* ========================= источник: опрос ========================= */
+static void on_short_clicked(GtkButton *b,  gpointer data)
+{
+        (void)b;
+        App *a = data;
+        if (a->short_on) { set_label(a->lbl_status, "КЗ уже идёт"); return; }
+        if (a->ld_v < 0.5) { set_label(a->lbl_status, "Источник не подаёт напряжение"); return; }
+        gint64 now = g_get_monotonic_time();
+        if (a->et_paused) { set_label(a->lbl_status, "Нагрузка отпущена — сначала верни её ПК"); return; }
+        /* 1. взвод */
+        if (now > a->short_armed) {
+            a->short_armed = now + 3 * G_USEC_PER_SEC;
+            set_label(a->lbl_status, "Нажми ещё раз в течение 3 с для КЗ");
+            return;
+        }
+        a->short_armed = 0;
+
+        /* 2. проверки */
+        if (!et5410_ok(&a->et)) { set_label(a->lbl_status, "Нагрузка не подключена"); return; }
+        if (a->et_abno[0] != '\0' && strcasecmp(a->et_abno, "NONE") != 0) {
+            set_label(a->lbl_status, "Защита %s — сначала перезапусти нагрузку", a->et_abno); return;
+        }
+        int t = (int)entry_num(a->e_short_t);
+        if (t < 1 || t > 10) { set_label(a->lbl_status, "Время КЗ от 1 до 10 с"); return; }
+        if(a->let_state)
+        {
+            set_label(a->lbl_status, "Нагрузка активна");
+            return;
+        }
+        if(a->tran_on)
+        {
+            set_label(a->lbl_status, "Активен режим динамического теста.");
+            return;
+        }
+        /* 3. запуск */
+        char c[48];
+        snprintf(c, sizeof c, "TIME:OFFDelay %d", t);
+        if (!et_send(a, c) || !et_send(a, "CH:MODE SHOR") || !et_send(a, "CH:SW ON")) return;
+
+        a->short_on   = true;
+        a->short_imax = 0;
+        a->short_end  = now + (gint64)t * G_USEC_PER_SEC;
+        set_label(a->lbl_status, "КЗ-тест: %d с", t);
+}
+static void short_stop(App *a, const char *why)
+{
+    if(!a->short_on)
+        return;
+    a->short_on = false;
+
+    et5410_ctrl(&a->et, "CH:SW OFF");
+    et5410_ctrl(&a->et, "CH:MODE CC");
+    et5410_ctrl(&a->et, "TIME:OFFDelay 0");
+    et_sync_input_button(a, 0);
+    char output[128];
+    snprintf(output, sizeof output, "КЗ (%s): Iкз макс = %.3f А",why, a->short_imax);
+    tbl_append(a,output);
+    set_label(a->lbl_status,"КЗ (%s): Iкз макс = %.3f А",why, a->short_imax);
+}
 static void on_input_toggled(GtkToggleButton *t, gpointer data);
 static void on_tran_stop(GtkButton *b, gpointer data);
 static void et_sync_input_button(App *a, int on)
@@ -589,6 +671,7 @@ static void et_sync_input_button(App *a, int on)
     {
         a->off_end = 0;
         set_label(a->lbl_status, "Вход выключен");
+        short_stop(a, "вход выключен");
     }
     gtk_button_set_label(GTK_BUTTON(t), on ? "ВХОД: ON" : "ВХОД: OFF");
 }
@@ -747,6 +830,8 @@ static void on_input_toggled(GtkToggleButton *t, gpointer data)
     }
     et5410_ctrl(&a->et, on ? "CH:SW ON" : "CH:SW OFF");
     gtk_button_set_label(GTK_BUTTON(t), on ? "ВХОД: ON" : "ВХОД: OFF");
+    if(!on)
+        short_stop(a, "вход выключен");
     if (on)
     {
         a->ah = 0; a->wh = 0;
@@ -975,6 +1060,7 @@ static void on_let_start(GtkButton *b, gpointer data)
     (void)b;
     App *a = data;
     if (!et5410_ok(&a->et)) { set_label(a->lbl_status, "Нагрузка не подключена"); return; }
+    if (a->et_paused) { set_label(a->lbl_status, "Нагрузка отпущена — сначала верни её ПК"); return; }
     if (a->et_abno[0] != '\0' && strcmp(a->et_abno, "NONE") != 0)
     {
         set_label(a->lbl_status, "Защита нагрузки сработала ранее (%s) — перезапусти ET5410", a->et_abno);
@@ -1002,9 +1088,23 @@ static void on_scan_start(GtkButton *b, gpointer data)
     (void)b;
     App *a = data;
 
-    /* 1. общие проверки — скопируй из on_let_start:
-          нагрузка подключена, ABNO = NONE, не идёт динамика.
-          Плюс: if (a->let_state) → «Идёт тест» */
+    if (!et5410_ok(&a->et)) { set_label(a->lbl_status, "Нагрузка не подключена"); return; }
+    if (a->et_paused) { set_label(a->lbl_status, "Нагрузка отпущена — сначала верни её ПК"); return; }
+    if (a->et_abno[0] != '\0' && strcmp(a->et_abno, "NONE") != 0)
+    {
+        set_label(a->lbl_status, "Защита нагрузки сработала ранее (%s) — перезапусти ET5410", a->et_abno);
+        return;
+    }
+    if (a->tran_on)
+    {
+        set_label(a->lbl_status, "Идёт динамика -- сначала СТОП");
+        return;
+    }
+    if (a->let_state)
+    {
+        set_label(a->lbl_status, "Идёт тест");
+        return;
+    }
 
     /* 2. прочитать поля */
     double start = entry_num(a->e_sc_start);
@@ -1012,9 +1112,36 @@ static void on_scan_start(GtkButton *b, gpointer data)
     double end   = entry_num(a->e_sc_end);
     double t     = entry_num(a->e_steptime);
 
-    /* 3. проверки значений — каждая: set_label + return
-          start > 0, step > 0, end > start, end <= LOAD_IMAX,
-          t >= 3, end * a->ld_v <= 400 */
+    if (start <= 0)
+    {
+        set_label(a->lbl_status, "Старт должен быть > 0");
+        return;
+    }
+    if (step <= 0)
+    {
+        set_label(a->lbl_status, "Шаг должен быть > 0");
+        return;
+    }
+    if(end <= start)
+    {
+        set_label(a->lbl_status, "Стоп должен быть больше старта");
+        return;
+    }
+    if (end > LOAD_IMAX)
+    {
+        set_label(a->lbl_status, "Предел по максимальному току, %.0f", LOAD_IMAX);
+        return;
+    }
+    if(t < 3)
+    {
+        set_label(a->lbl_status, "Время шага должно быть не меньше 3 с");
+        return;
+    }
+    if(end * a->ld_v > 400)
+    {
+            set_label(a->lbl_status, "Установленная мощность %d больше, чем 400 W.", end * a->ld_v);
+            return;
+    }
 
     /* 4. запомнить и посчитать число ступеней */
     a->sc_start = start;
@@ -1139,7 +1266,7 @@ static void on_tran_start(GtkButton *b, gpointer data)
     double currentB = entry_num(a->e_tb);
     int timeA = (int) entry_num(a->e_wa);
     int timeB = (int) entry_num(a->e_wb);
-    //g_print("TA=%.3f TB=%.3f WA=%d WB=%d\n", currentA, currentB, timeA, timeB);
+    if (a->et_paused) { set_label(a->lbl_status, "Нагрузка отпущена — сначала верни её ПК"); return; }
     if(!et5410_ok(&a->et))
     {
         set_label(a->lbl_status, "Нагрузка не подключенна");
@@ -1282,7 +1409,13 @@ static GtkWidget *build_load_panel(App *a)
     a->e_wa = num_entry("t A, мс");
     a->e_wb = num_entry("t B, мс");
     a->btn_tran_start = gtk_button_new_with_label("Старт динамики");
-    a->btn_tran_stop  = gtk_button_new_with_label("Стоп");
+    a->btn_tran_stop  = gtk_button_new_with_label("Стоп динамики");
+
+    a->e_short_t = num_entry("КЗ, с (1–10)");
+    GtkWidget *bshort = gtk_button_new_with_label("КЗ-тест");
+    g_signal_connect(bshort, "clicked", G_CALLBACK(on_short_clicked), a);
+    gtk_grid_attach(GTK_GRID(grid), a->e_short_t, 0, row,   2, 1);
+    gtk_grid_attach(GTK_GRID(grid), bshort,       2, row++, 2, 1);
 
     gtk_grid_attach(GTK_GRID(grid), a->e_ta, 0, row, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), a->e_tb, 1, row, 1, 1);
