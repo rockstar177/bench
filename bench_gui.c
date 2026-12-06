@@ -104,6 +104,7 @@ typedef struct {
     double let_v0;
     bool tran_on;
     gint64 off_end;
+    GtkWidget *btn_vrange;
     bool scan; //— идёт ли поиск порога;
     double sc_start, sc_step;
 
@@ -128,7 +129,7 @@ typedef struct {
     rd6018_t   rd;
     int        rd_conn;
     const char *rd_env;
-    char  rd_portname[32];
+    char  rd_portname[64];
     char  rd_sig[512];
     gint64 rd_last_scan;
     int    rd_miss;
@@ -359,6 +360,14 @@ static void update_eff(App *a)
     if (efficiency(a, &eta)) set_label(a->lbl_eff, "КПД (Pн / Pи): %.1f %%", eta);
     else                     set_label(a->lbl_eff, "КПД (Pн / Pи): —");
 }
+static int abno_latched(const char *s)
+{
+    const char *latched[] = { "OV", "OC", "OP", "OT", "LRV" };
+    for (int k = 0; k < 5; k++)
+        if (strcasecmp(s, latched[k]) == 0)
+            return 1;
+    return 0;
+}
 static int let_check(App *a, char *why, size_t n)    /* 0 — норма, 1 — стоп, причина в why */
 {
     if(strcmp(a->et_abno, "UN") == 0)
@@ -435,7 +444,11 @@ static gboolean et_poll_cb(gpointer data)
             set_label(a->lbl_p, "%.2f W", p);
             set_label(a->lbl_r, "%.2f Ω", res);
             a->ld_v = v; a->ld_i = i; a->ld_p = p; a->ld_r = res;
-
+            if(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->btn_vrange)) && a->ld_v > 19)
+            {
+                gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(a->btn_vrange), FALSE);
+                set_label(a->lbl_status, "U выросло выше 19 В — переключено на высокий диапазон.");
+            }
             gboolean input_on = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->btn_input));
 
             if (input_on) {                         /* отданная ёмкость */
@@ -472,7 +485,10 @@ static gboolean et_poll_cb(gpointer data)
     if (et5410_cmd(&a->et, "LOAD:ABNO?", r, sizeof r, 300) > 0)
     {
         const char *s = r; if (*s == 'R') s++;
-        set_label(a->lbl_prot, "Защиты нагрузки: %s | Вентилятор: %s", (*s ? s : "—"), (a->et_fan[0] ? a->et_fan : "—"));
+        if(abno_latched(s))
+            set_label(a->lbl_prot, "Защиты нагрузки: %s — выключи и включи нагрузку | Вентилятор: %s", (*s ? s : "—"), (a->et_fan[0] ? a->et_fan : "—"));
+        else
+            set_label(a->lbl_prot, "Защиты нагрузки: %s | Вентилятор: %s ", (*s ? s : "—"), (a->et_fan[0] ? a->et_fan : "—"));
         snprintf(a->et_abno, sizeof(a->et_abno), "%.15s",s);
     }
     a->fan_cnt ++;
@@ -754,6 +770,22 @@ static void on_sense_toggled(GtkToggleButton *t, gpointer data)
     et5410_ctrl(&a->et, on ? "LOAD:Sense ON" : "LOAD:Sense OFF");
     gtk_button_set_label(GTK_BUTTON(t), on ? "Sense: ВКЛ (прибор)" : "Sense: выкл");
 }
+static void on_vrange_toggled(GtkToggleButton *t, gpointer data)
+{
+    App *a = data;
+    gboolean low = gtk_toggle_button_get_active(t);
+    if(low && a->ld_v > 19.5f)
+    {
+        g_signal_handlers_block_by_func(t, on_vrange_toggled, a);
+        gtk_toggle_button_set_active(t, FALSE);
+        g_signal_handlers_unblock_by_func(t, on_vrange_toggled, a);
+        set_label(a->lbl_status, "U = %.1f В > 20 В — точный диапазон недоступен", a->ld_v);
+        return;
+    }
+    et5410_ctrl(&a->et, low ? "LOAD:VRANge LOW" : "LOAD:VRANge HIGH");
+    gtk_button_set_label(GTK_BUTTON(t), low ? "Диапазон напряжения: точный (до 20 В)"
+                                             : "Диапазон напряжения: высокий (до 150 В)");
+}
 
 static void on_range_toggled(GtkToggleButton *t, gpointer data)
 {
@@ -799,7 +831,12 @@ static void on_rd_set(GtkButton *b, gpointer data)
     (void)b;
     App *a = data;
     if (!a->rd_conn) { set_label(a->rd_lbl_status, "Источник не подключён"); return; }
-
+    if(et5410_ok(&a->et))
+    {
+        if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->btn_vrange))
+            && !entry_empty(a->rd_e_v) && entry_num(a->rd_e_v) > 19)
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(a->btn_vrange), FALSE);
+    }
     int err = MB_OK;
     if (!entry_empty(a->rd_e_v)) err = rd6018_set_voltage(&a->rd, entry_num(a->rd_e_v));
     if (err == MB_OK && !entry_empty(a->rd_e_i)) err = rd6018_set_current(&a->rd, entry_num(a->rd_e_i));
@@ -1221,6 +1258,10 @@ static GtkWidget *build_load_panel(App *a)
     a->lbl_cap = left_label("Отдано: 0.0000 А·ч | 0.000 Вт·ч");
     gtk_grid_attach(GTK_GRID(grid), a->lbl_cap, 0, row++, 4, 1);
 
+    a->btn_vrange = gtk_toggle_button_new_with_label("Диапазон U: высокий (до 150 В)");
+    g_signal_connect(a->btn_vrange, "toggled", G_CALLBACK(on_vrange_toggled), a);
+    gtk_grid_attach(GTK_GRID(grid), a->btn_vrange, 0, row++, 4, 1);
+
     a->btn_sense = gtk_toggle_button_new_with_label("Sense: выкл");
     g_signal_connect(a->btn_sense, "toggled", G_CALLBACK(on_sense_toggled), a);
     gtk_grid_attach(GTK_GRID(grid), a->btn_sense, 0, row,   2, 1);
@@ -1253,15 +1294,17 @@ static GtkWidget *build_load_panel(App *a)
 
     g_signal_connect(a->btn_tran_start, "clicked",G_CALLBACK(on_tran_start),a);
     g_signal_connect(a->btn_tran_stop,  "clicked", G_CALLBACK(on_tran_stop),a);
-    a->e_scpi = num_entry("SCPI, напр. LOAD:ABNO?");                 /* поле ввода → сохранили */
-    GtkWidget *bscpi = gtk_button_new_with_label("Отправить");      /* кнопка → локальная переменная */
-    g_signal_connect(bscpi, "clicked", G_CALLBACK(on_scpi_send), a); /* клик → функция on_scpi_send */
-    gtk_grid_attach(GTK_GRID(grid), a->e_scpi, 0, row,   2, 1);      /* колонка 0, ширина 3 */
-    gtk_grid_attach(GTK_GRID(grid), bscpi,     2, row++, 1, 1);      /* колонка 3, ширина 1, следующая строка */
 
-    a->lbl_scpi = left_label("Ответ: —");
-    gtk_grid_attach(GTK_GRID(grid), a->lbl_scpi, 0, row++, 4, 1);
-
+    if(getenv("ET5410_SCPI"))
+    {
+        a->e_scpi = num_entry("SCPI, напр. LOAD:ABNO?");                 /* поле ввода → сохранили */
+        GtkWidget *bscpi = gtk_button_new_with_label("Отправить");      /* кнопка → локальная переменная */
+        g_signal_connect(bscpi, "clicked", G_CALLBACK(on_scpi_send), a); /* клик → функция on_scpi_send */
+        gtk_grid_attach(GTK_GRID(grid), a->e_scpi, 0, row,   2, 1);
+        gtk_grid_attach(GTK_GRID(grid), bscpi,     2, row++, 1, 1);
+        a->lbl_scpi = left_label("Ответ: —");
+        gtk_grid_attach(GTK_GRID(grid), a->lbl_scpi, 0, row++, 4, 1);
+    }
     a->lbl_status = left_label("Готов");
     gtk_label_set_wrap(GTK_LABEL(a->lbl_status), TRUE);
     gtk_grid_attach(GTK_GRID(grid), a->lbl_status, 0, row++, 4, 1);
