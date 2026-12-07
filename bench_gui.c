@@ -8,11 +8,11 @@
  *   + таблица замеров пишет оба прибора и КПД = Pнагрузки / Pисточника
  *
  * Сборка (Linux):
- *   gcc -O2 -Wall bench_gui.c et5410.c rd6018.c modbus_rtu.c serial_port.c -o bench-gui \
+ *   gcc -O2 -Wall bench_gui.c et5410.c rd6018.c modbus_rtu.c serial_port.c modbus_tcp.c tcp_port.c -o bench-gui \
  *       $(pkg-config --cflags --libs gtk4)
  *   gcc -O2 -Wall et5410_gui.c -o et5410-gui (pkg-config --cflags --libs gtk4 | string split -n ' ') #fish
  * Сборка (Windows, MSYS2 UCRT64):
- *   gcc -O2 -Wall bench_gui.c et5410.c rd6018.c modbus_rtu.c serial_port.c -o bench-gui.exe \
+ *   gcc -O2 -Wall bench_gui.c et5410.c rd6018.c modbus_rtu.c serial_port.c modbus_tcp.c tcp_port.c -o bench-gui.exe \
  *       $(pkg-config --cflags --libs gtk4) -mwindows
  * Запуск:
  *   ./bench-gui                         (порты ищутся сами)
@@ -144,6 +144,8 @@ typedef struct {
     int    rd_have;
     char rd_host[64];
     rd6018_status_t rs;
+    GtkWidget     *rd_dd_hosts;      /* сам список */
+    GtkStringList *rd_hosts_model;   /* строки для него */
 
     GtkWidget *rd_lbl_id, *rd_lbl_v, *rd_lbl_i, *rd_lbl_p;
     GtkWidget *rd_lbl_mode, *rd_lbl_info, *rd_lbl_set, *rd_lbl_prot, *rd_lbl_status;
@@ -401,15 +403,6 @@ static int let_check(App *a, char *why, size_t n)    /* 0 — норма, 1 — 
         snprintf(why, n, "Нагрузка: защита %s", a->et_abno);
         return 1;
     }
-    if(a->let_v0 == 0)
-    {
-        double elapsed = ((g_get_monotonic_time() - a->let_t0)/1e6);
-        if (elapsed > 2)
-        {
-            a->let_v0 = a->ld_v;
-            return 0;
-        }
-    }
     if (a->let_v0 == 0)
     {
         double elapsed = (g_get_monotonic_time() - a->let_t0) / 1e6;
@@ -429,7 +422,6 @@ static int let_check(App *a, char *why, size_t n)    /* 0 — норма, 1 — 
         snprintf(why, n, "Источник отключился: U=%.2f В при %.2f А.", a->ld_v, a->ld_i);
         return 1;
     }
-    return 0;
     return 0;
 }
 static void et_sync_input_button(App *a, int on);
@@ -601,7 +593,7 @@ static gboolean et_poll_cb(gpointer data)
     return G_SOURCE_CONTINUE;
 }
 
-/* ========================= источник: опрос ========================= */
+/* ========================= Нагрузка: К/З тест ========================= */
 static void on_short_clicked(GtkButton *b,  gpointer data)
 {
         (void)b;
@@ -709,7 +701,7 @@ static void rd_sync_out_button(App *a, int on)
     }
     gtk_button_set_label(GTK_BUTTON(t), on ? "ВЫХОД: ON" : "ВЫХОД: OFF");
 }
-
+/* ========================= источник: опрос ========================= */
 static gboolean rd_poll_cb(gpointer data)
 {
     App *a = data;
@@ -1145,7 +1137,7 @@ static void on_scan_start(GtkButton *b, gpointer data)
     }
     if(end * a->ld_v > 400)
     {
-            set_label(a->lbl_status, "Установленная мощность %d больше, чем 400 W.", end * a->ld_v);
+            set_label(a->lbl_status, "Установленная мощность %.0f больше, чем 400 W.", end * a->ld_v);
             return;
     }
 
@@ -1167,6 +1159,7 @@ static void let_begin(App *a, double t)
         return;
     }
     a->let_time = t; a->let_idx = 0; a->let_state = 1;
+    a->let_v0 = 0;
     set_mode(a, 0, "CC");
 
     /* токи > 3 А — только в грубом диапазоне; ставим после смены режима */
@@ -1455,6 +1448,26 @@ static GtkWidget *build_load_panel(App *a)
 }
 
 /* панель источника (правая колонка) */
+static void hosts_fill_dd(App *a)
+{
+    const char* arr[4];
+    for (int i = 0; i < a->n_hosts; i++)
+        arr[i]=a->hosts[i];
+    arr[a->n_hosts] = NULL;
+    guint old = g_list_model_get_n_items(G_LIST_MODEL(a->rd_hosts_model));
+    gtk_string_list_splice(a->rd_hosts_model, 0, old, arr);
+    if (a->n_hosts > 0)
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(a->rd_dd_hosts), 0);
+}
+static void on_host_selected(GObject *obj, GParamSpec *pspec, gpointer data)
+{
+    (void)pspec;
+    App *a = data;
+    guint i = gtk_drop_down_get_selected(GTK_DROP_DOWN(obj));
+    if(i == GTK_INVALID_LIST_POSITION || i >= (guint)a->n_hosts)
+        return;
+    gtk_editable_set_text(GTK_EDITABLE(a->rd_e_host), a->hosts[i]);
+}
 static GtkWidget *build_rd_panel(App *a)
 {
     GtkWidget *grid = new_grid();
@@ -1465,11 +1478,14 @@ static GtkWidget *build_rd_panel(App *a)
     gtk_grid_attach(GTK_GRID(grid), a->rd_lbl_id, 0, row++, 4, 1);
 
     a->rd_e_host = num_entry("Хост Wi-Fi (пусто = USB)");
-    gtk_grid_attach(GTK_GRID(grid), a->rd_e_host, 0, row, 3, 1);
-
+    a->rd_hosts_model = gtk_string_list_new(NULL);
+    a->rd_dd_hosts = gtk_drop_down_new(G_LIST_MODEL(a->rd_hosts_model), NULL);
+    g_signal_connect(a->rd_dd_hosts, "notify::selected", G_CALLBACK(on_host_selected), a);
     GtkWidget *bconn = gtk_button_new_with_label("Подключить");
-    gtk_grid_attach(GTK_GRID(grid), bconn, 3, row++, 1, 1);
     g_signal_connect(bconn, "clicked", G_CALLBACK(on_wifi_connect), a);
+    gtk_grid_attach(GTK_GRID(grid), a->rd_e_host,   0, row,   3, 1);   /* поле: колонки 0–2 */
+    gtk_grid_attach(GTK_GRID(grid), bconn,          3, row++, 1, 1);   /* кнопка: колонка 3, конец строки */
+    gtk_grid_attach(GTK_GRID(grid), a->rd_dd_hosts, 0, row++, 4, 1);   /* список: своя строка */
 
     a->rd_lbl_v = readout(); a->rd_lbl_i = readout(); a->rd_lbl_p = readout();
     a->rd_lbl_mode = readout();
@@ -1632,6 +1648,7 @@ static void hosts_save(App *a, const char *host)
     g_string_free(s, TRUE);
     g_free(path);
     g_free(dir);
+    hosts_fill_dd(a);
 }
 static void activate(GtkApplication *app, gpointer user_data)
 {
@@ -1678,10 +1695,10 @@ static void activate(GtkApplication *app, gpointer user_data)
 
     build_table_window(a);                      /* скрытым: авто-лог шагов работает сразу */
     hosts_load(a);
+    hosts_fill_dd(a);
     if(a->n_hosts > 0)
         gtk_editable_set_text(GTK_EDITABLE(a->rd_e_host),a->hosts[0]);
     gtk_window_present(GTK_WINDOW(win));
-
     /* первый опрос (и автопоиск) — сразу, дальше по таймерам */
     rd_poll_cb(a);
     et_poll_cb(a);
