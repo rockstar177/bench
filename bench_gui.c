@@ -660,20 +660,22 @@ static void on_tran_stop(GtkButton *b, gpointer data);
 static void et_sync_input_button(App *a, int on)
 {
     GtkToggleButton *t = GTK_TOGGLE_BUTTON(a->btn_input);
-    if (gtk_toggle_button_get_active(t) != (gboolean)on) {
+    bool changed = gtk_toggle_button_get_active(t) != (gboolean)on;
+    if (changed)
+    {
         /* состояние сменили с передней панели — обновляем кнопку, не отправляя команду */
         g_signal_handlers_block_by_func(t, on_input_toggled, a);
         gtk_toggle_button_set_active(t, on);
         g_signal_handlers_unblock_by_func(t, on_input_toggled, a);
     }
-    if (!on && a->tran_on)
-        on_tran_stop(NULL, a);
-    if (!on)
+    if (!on && changed)
     {
         a->off_end = 0;
         set_label(a->lbl_status, "Вход выключен");
-        short_stop(a, "вход выключен");
+        short_stop(a, "Вход выключен");
     }
+    if (!on && a->tran_on)
+        on_tran_stop(NULL, a);
     gtk_button_set_label(GTK_BUTTON(t), on ? "ВХОД: ON" : "ВХОД: OFF");
 }
 
