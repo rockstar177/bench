@@ -69,8 +69,11 @@ static double now_s(void)
 
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+    tcp_init();
     setlocale(LC_NUMERIC, "C");            /* atof понимает точку */
-
     int ai = 1;
     const char *dev = getenv("RD6018_DEV");
     if (!dev) dev = DEV_DEFAULT;
@@ -85,7 +88,12 @@ int main(int argc, char **argv)
     else
         err = rd6018_open(&rd, dev, 115200, 1);
     const char *where = host ? host : dev;      /* что печатать в сообщениях */
-    if (err) { fprintf(stderr, "%s: %s\n", where, rd6018_strerror(err)); return 1; }
+    if (err)
+	{ 
+		fprintf(stderr, "%s: %s\n", where, rd6018_strerror(err)); 
+		tcp_cleanup(); 
+		return 1; 
+	}
     printf("RD6018 на %s, серийный %u, прошивка %d.%02d\n\n",
            where, rd.serial, rd.fw / 100, rd.fw % 100);
     const char *cmd = ai < argc ? argv[ai++] : "status";
@@ -126,5 +134,6 @@ int main(int argc, char **argv)
     }
 
     rd6018_close(&rd);
+	tcp_cleanup();
     return rc;
 }

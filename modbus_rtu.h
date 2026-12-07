@@ -10,7 +10,7 @@
 #include "serial_port.h"
 #include <stdbool.h>
 #include "tcp_port.h"
-
+#undef MB_OK
 /* коды возврата */
 #define MB_OK          0
 #define MB_ERR_IO     -1   /* не удалось записать в порт */
