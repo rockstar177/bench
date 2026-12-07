@@ -1719,7 +1719,15 @@ int main(int argc, char **argv)
     a.et.debug = (getenv("ET5410_DEBUG") != NULL);
 
 #ifdef _WIN32
+#include <Windows.h>
     if (!getenv("GSK_RENDERER")) g_setenv("GSK_RENDERER", "cairo", TRUE);
+    SetConsoleOutputCP(CP_UTF8);
+#if GTK_CHECK_VERSION(4, 20, 0)
+    g_object_set(gtk_settings_get_default(), "gtk-interface-color-scheme",
+                 GTK_INTERFACE_COLOR_SCHEME_DARK, NULL);
+#else
+    g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", TRUE, NULL);
+#endif
 #endif
 
     a.et_env = getenv("ET5410_DEV");

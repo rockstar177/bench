@@ -25,7 +25,7 @@ static void sock_nonblock(int fd,int on)
 {
 #ifdef _WIN32
     u_long mode = on;
-    ioctlsocket(fd,FIONBIO, &mode)
+    ioctlsocket(fd,FIONBIO, &mode);
 #else
     int fl = fcntl(fd, F_GETFL, 0);
     fcntl(fd,F_SETFL , on ? (fl | O_NONBLOCK): (fl & ~O_NONBLOCK));
