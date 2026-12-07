@@ -146,6 +146,7 @@ typedef struct {
     rd6018_status_t rs;
     GtkWidget     *rd_dd_hosts;      /* сам список */
     GtkStringList *rd_hosts_model;   /* строки для него */
+    gint64 short_t0;
 
     GtkWidget *rd_lbl_id, *rd_lbl_v, *rd_lbl_i, *rd_lbl_p;
     GtkWidget *rd_lbl_mode, *rd_lbl_info, *rd_lbl_set, *rd_lbl_prot, *rd_lbl_status;
@@ -476,6 +477,8 @@ static gboolean et_poll_cb(gpointer data)
                     a->short_imax = a->ld_i;
                 if (a->rd_have && !a->rs.output)
                     short_stop(a, "Выход блока питания выключен");
+                else if (g_get_monotonic_time() - a->short_t0 > G_USEC_PER_SEC && a->ld_i < 0.05)
+                    short_stop(a, "нет тока — источник отключился или в защите");
                 else if (g_get_monotonic_time() >= a->short_end)
                     short_stop(a, "Завершён");
                 else
@@ -631,7 +634,7 @@ static void on_short_clicked(GtkButton *b,  gpointer data)
         char c[48];
         snprintf(c, sizeof c, "TIME:OFFDelay %d", t);
         if (!et_send(a, c) || !et_send(a, "CH:MODE SHOR") || !et_send(a, "CH:SW ON")) return;
-
+        a->short_t0 = now;
         a->short_on   = true;
         a->short_imax = 0;
         a->short_end  = now + (gint64)t * G_USEC_PER_SEC;
@@ -1622,7 +1625,7 @@ static void hosts_load(App *a)
 }
 static void hosts_save(App *a, const char *host)
 {
-    char tmp[3][64];
+    char tmp[3][sizeof a->hosts[0]];
     int n = 0;
     snprintf(tmp[n++], sizeof tmp[0], "%s", host);
     for (int i = 0; i< a->n_hosts && n < 3; i++)
