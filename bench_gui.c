@@ -21,6 +21,7 @@
  */
 
 #include <gtk/gtk.h>
+#include <glib/gstdio.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -129,6 +130,8 @@ typedef struct {
     gint64 short_armed, short_end;   /* моменты времени, мкс, как let_t0 */
     bool   short_on;
     double short_imax;
+    char hosts[3][64];
+    int n_hosts;
 
     /* ---------------- источник RD6018 ---------------- */
     rd6018_t   rd;
@@ -336,9 +339,11 @@ static void et_on_connected(App *a)
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(a->btn_range), strstr(r, "HIGH") != NULL);
     set_label(a->lbl_status, "Нагрузка подключена (%s)", a->et_portname);
 }
-
+static void hosts_save(App *a, const char *host);
 static void rd_on_connected(App *a)
 {
+    if (a->rd_host[0] != '\0')
+        hosts_save(a, a->rd_host);
     set_label(a->rd_lbl_id, "RD6018  SN %u  прошивка %d.%02d   [%s]",
               a->rd.serial, a->rd.fw / 100, a->rd.fw % 100, a->rd_portname);
     set_label(a->rd_lbl_status, "Источник подключён (%s)", a->rd_portname);
@@ -1577,6 +1582,57 @@ static gboolean on_main_close(GtkWindow *w, gpointer data)
     }
     return FALSE;
 }
+static void hosts_load(App *a)
+{
+    char * text = NULL;
+    char * path = g_build_filename(g_get_user_config_dir(), "bench-gui", "hosts", NULL);
+    if(g_file_get_contents(path, &text, NULL, NULL)==false)
+    {
+        g_free(path);
+        return;
+    }
+    char ** lines = g_strsplit(text, "\n", 0);
+    a->n_hosts = 0;
+    for (int i = 0; lines[i] != NULL && a->n_hosts < 3; i++)
+    {
+        if(lines[i][0] == '\0')
+            continue;
+        snprintf(a->hosts[a->n_hosts], sizeof a->hosts[0], "%s", lines[i]);
+        a->n_hosts ++;
+    }
+    g_strfreev(lines);
+    g_free(text);
+    g_free(path);
+}
+static void hosts_save(App *a, const char *host)
+{
+    char tmp[3][64];
+    int n = 0;
+    snprintf(tmp[n++], sizeof tmp[0], "%s", host);
+    for (int i = 0; i< a->n_hosts && n < 3; i++)
+    {
+        if(strcasecmp(a->hosts[i], host) == 0)
+            continue;
+        snprintf(tmp[n++], sizeof tmp[0], "%s", a->hosts[i]);
+    }
+    for(int k = 0; k < n; k++)
+        snprintf(a->hosts[k], sizeof a->hosts[0], "%s", tmp[k]);
+    a->n_hosts = n;
+
+    char * dir = g_build_filename(g_get_user_config_dir(), "bench-gui", NULL);
+    char * path = g_build_filename(dir, "hosts", NULL);
+    g_mkdir_with_parents(dir, 0755);
+    GString *s = g_string_new(NULL);
+    for (int k = 0; k < a->n_hosts; k++)
+    {
+        g_string_append(s, a->hosts[k]);
+        g_string_append_c(s, '\n');
+    }
+    g_file_set_contents(path,s->str, -1, NULL);
+    g_string_free(s, TRUE);
+    g_free(path);
+    g_free(dir);
+}
 static void activate(GtkApplication *app, gpointer user_data)
 {
     App *a = user_data;
@@ -1621,7 +1677,9 @@ static void activate(GtkApplication *app, gpointer user_data)
     gtk_box_append(GTK_BOX(vbox), build_bottom(a));
 
     build_table_window(a);                      /* скрытым: авто-лог шагов работает сразу */
-
+    hosts_load(a);
+    if(a->n_hosts > 0)
+        gtk_editable_set_text(GTK_EDITABLE(a->rd_e_host),a->hosts[0]);
     gtk_window_present(GTK_WINDOW(win));
 
     /* первый опрос (и автопоиск) — сразу, дальше по таймерам */
