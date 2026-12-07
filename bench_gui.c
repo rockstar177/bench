@@ -107,6 +107,7 @@ typedef struct {
     GtkWidget *btn_vrange;
     bool scan; //— идёт ли поиск порога;
     double sc_start, sc_step;
+    guint et_timer, rd_timer;
 
     GtkWidget *lbl_id, *lbl_v, *lbl_i, *lbl_p, *lbl_r;
     GtkWidget *lbl_status, *lbl_prot;
@@ -1560,7 +1561,22 @@ static GtkWidget *build_bottom(App *a)
 
     return grid;
 }
-
+static gboolean on_main_close(GtkWindow *w, gpointer data)
+{
+    (void)w;
+    App * a = data;
+    if(a->rd_timer > 0)
+    {
+        g_source_remove(a->rd_timer);
+        a->rd_timer = 0;
+    }
+    if(a->et_timer > 0)
+    {
+        g_source_remove(a->et_timer);
+        a->et_timer = 0;
+    }
+    return FALSE;
+}
 static void activate(GtkApplication *app, gpointer user_data)
 {
     App *a = user_data;
@@ -1590,7 +1606,7 @@ static void activate(GtkApplication *app, gpointer user_data)
     gtk_window_set_title(GTK_WINDOW(win), "Стенд: ET5410A+ / RD6018");
     gtk_window_set_icon_name(GTK_WINDOW(win), "utilities-system-monitor");
     gtk_window_set_default_size(GTK_WINDOW(win), 1000, 700);
-
+    g_signal_connect(win, "close-request", G_CALLBACK(on_main_close), a);
     GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_set_margin_top(vbox, 10); gtk_widget_set_margin_bottom(vbox, 10);
     gtk_widget_set_margin_start(vbox, 10); gtk_widget_set_margin_end(vbox, 10);
@@ -1611,10 +1627,9 @@ static void activate(GtkApplication *app, gpointer user_data)
     /* первый опрос (и автопоиск) — сразу, дальше по таймерам */
     rd_poll_cb(a);
     et_poll_cb(a);
-    g_timeout_add(250, rd_poll_cb, a);
-    g_timeout_add(500, et_poll_cb, a);
+    a->rd_timer = g_timeout_add(250, rd_poll_cb, a);
+    a->et_timer = g_timeout_add(500, et_poll_cb, a);
 }
-
 int main(int argc, char **argv)
 {
     (void)argc;
