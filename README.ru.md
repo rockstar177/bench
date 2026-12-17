@@ -1,5 +1,5 @@
 # Стенд: ET5410A+ / RD6018
-![bench](docs/screenshot1.png).
+![bench](docs/screenshot1.png)
 ![bench](docs/screenshot2.png)
 GTK4-программа на C для лабораторного стенда: электронная нагрузка **East Tester ET5410A+** и лабораторный БП **Riden RD6018** в одном окне. Работает под Linux и Windows.
 
