@@ -1,6 +1,6 @@
 # Bench: ET5410A+ / RD6018
 ![bench](docs/screenshot1.png).
-![bench](docs/screenshot2.png).
+![bench](docs/screenshot2.png)
 A GTK4 program in C for a lab bench: the **East Tester ET5410A+** electronic load and the **Riden RD6018** power supply in one window. Runs on Linux and Windows.
 
 [Русская версия](README.ru.md)
