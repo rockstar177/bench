@@ -1,196 +1,213 @@
-# Стенд: ET5410A+ / RD6018
+# Bench: ET5410A+ / RD6018
 
-GTK4-программа на C для лабораторного стенда: электронная нагрузка **East Tester ET5410A+** и лабораторный БП **Riden RD6018** в одном окне. Работает под Linux и Windows.
+A GTK4 program in C for a lab bench: the **East Tester ET5410A+** electronic load and the **Riden RD6018** power supply in one window. Runs on Linux and Windows.
 
-## Возможности
+[Русская версия](README.ru.md)
 
-**Нагрузка ET5410A+**
-- Показания U, I, P, R. Режимы CC / CV / CP / CR, уставка.
-- Включение и выключение входа, Sense, диапазон тока (до 3 А точный / до 40 А грубый).
-- Защита АКБ от переразряда: порог = В/банка × число банок S.
-- Счётчик отданной ёмкости, А·ч и Вт·ч.
-- Кнопка «Отпустить нагрузку»: вернуть прибор в ручной режим, не закрывая программу.
-- Поле SCPI: отправить прибору любую команду. Запрос с `?` на конце показывает ответ, команда без `?` показывает OK или ошибку.
-- Строка «Защиты нагрузки» показывает ответ `LOAD:ABNO?`.
+## Features
 
-**Источник RD6018** (прошивка UniSoft или штатная)
-- Показания U, I, P, режим CV/CC (цветом), Vin, температура, ячейка памяти.
-- Уставка U/I. Включение выхода, синхронное с передней панелью.
-- Пороги OVP/OCP, индикация сработавшей защиты.
+**ET5410A+ load**
+- U, I, P, R readings. CC / CV / CP / CR modes, setpoint.
+- Input on/off, Sense, current range (3 A fine / 40 A coarse).
+- Battery over-discharge protection: cutoff = V/cell × number of cells S.
+- Delivered-capacity counter, Ah and Wh.
+- "Release load" button: return the instrument to manual mode without closing the program.
+- SCPI field (shown when `ET5410_SCPI=1`): send the instrument any command. A query ending in `?` shows the reply; a command without `?` shows OK or an error.
+- The "Load protection" line shows the `LOAD:ABNO?` reply.
 
-**Общее**
-- Нагрузочный тест: до 5 токов по очереди, у каждого шага своё время. Время 0 — держать первый ток до «Стоп».
-- Тест останавливается сам и пишет причину в таблицу, если:
-  - сработала защита нагрузки (`LOAD:ABNO?` не `NONE`);
-  - нагрузка не может взять заданный ток (`UN`), то есть источник ушёл в ограничение тока;
-  - напряжение упало ниже половины начального, то есть источник отключился.
+**RD6018 supply** (UniSoft or stock firmware)
+- U, I, P readings, CV/CC mode (by color), Vin, temperature, memory preset.
+- U/I setpoint. Output on/off, kept in sync with the front panel.
+- OVP/OCP thresholds, tripped-protection indication.
+- Connection over USB or Wi-Fi: Modbus TCP, port 502, through a gateway (e.g. riden-dongle). The window has a host field and a list of remembered addresses; an empty field means USB.
 
-  Первые 1,5 с каждого шага не проверяются, пока ток нарастает. Тест не запустится, если защита нагрузки сработала раньше.
-- Таблица замеров в отдельном окне. Пишет оба прибора и **КПД = Pнагрузки / Pисточника**. Экспорт в CSV.
-- Автопоиск портов: приборы опознаются по протоколу, а не по имени порта.
-- Одна копия программы: повторный запуск показывает уже открытое окно.
+**Common**
+- Load test: up to 5 currents in sequence, each step with its own duration. Duration 0 means hold the first current until "Stop".
+- The test stops on its own and writes the reason into the table if:
+  - the load protection tripped (`LOAD:ABNO?` is not `NONE`);
+  - the load cannot draw the set current (`UN`), i.e. the source went into current limit;
+  - the voltage dropped below half of its initial value, i.e. the source shut off.
 
-## Файлы
+  The first 1.5 s of each step are not checked while the current ramps up. The test will not start if the load protection has already tripped.
+- Measurement table in a separate window. Logs both instruments and the **efficiency = P_load / P_source**. Export to CSV.
+- Automatic port discovery: instruments are identified by protocol, not by port name.
+- Single instance: launching again raises the already-open window.
 
-| Файл | Назначение |
+## Files
+
+| File | Purpose |
 |---|---|
-| `bench_gui.c` | интерфейс, опрос, тест, таблица |
-| `et5410.c/.h` | драйвер нагрузки (текстовые команды, 9600 8N1, `\n`) |
-| `rd6018.c/.h` | драйвер RD6018 (Modbus RTU, 115200 8N1, адрес 1) |
-| `modbus_rtu.c/.h` | Modbus RTU master: функции 03 и 06, CRC-16, повторы |
-| `serial_port.c/.h` | последовательный порт для Linux и Windows |
-| `rdtest.c` | консольная утилита для проверки RD6018 без GUI |
-| `icons/`, `bench.rc` | иконка (SVG, PNG, ICO) и ресурс для Windows |
-| `install-linux.sh` | установка в `~/.local` с иконкой и ярлыком |
+| `bench_gui.c` | UI, polling, test, table |
+| `et5410.c/.h` | load driver (text commands, 9600 8N1, `\n`) |
+| `rd6018.c/.h` | RD6018 driver (Modbus, address 1): RTU 115200 8N1 over USB, TCP over the network |
+| `modbus_rtu.c/.h` | Modbus RTU master: functions 03 and 06, CRC-16, retries |
+| `modbus_tcp.c` | Modbus TCP master: MBAP header on top of the same core |
+| `serial_port.c/.h` | serial port for Linux and Windows |
+| `tcp_port.c/.h` | TCP socket for Linux and Windows (Winsock), the counterpart of `serial_port` |
+| `rdtest.c` | console utility to check the RD6018 without the GUI (USB or network) |
+| `tcp_test.c` | standalone TCP smoke test (not built by CMake) |
+| `icons/`, `bench.rc` | icon (SVG, PNG, ICO) and the Windows resource |
+| `install-linux.sh` | install into `~/.local` with icon and launcher |
 
-Слои независимы: драйвер прибора → протокол → порт. Новый Modbus-прибор подключается своим `xxx.c` поверх `modbus_rtu.c`.
+The layers are independent: instrument driver → protocol (RTU / TCP) → transport (serial / tcp). A new Modbus instrument is added with its own `xxx.c` on top of `modbus_rtu.c` / `modbus_tcp.c`.
 
-## Сборка
+## Build
 
-### CMake (Qt Creator или терминал)
-```
+### CMake (Qt Creator or terminal)
+```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
-`CMakeLists.txt` находит GTK4 через pkg-config и включает `-Wall -Wextra`. Под Windows он сам добавляет `bench.rc` (иконку) и убирает консоль.
+`CMakeLists.txt` finds GTK4 via pkg-config and enables `-Wall -Wextra`. On Windows it also adds `bench.rc` (the icon), links Winsock (`ws2_32`), and hides the console.
 
-### Linux (Arch / CachyOS), без CMake
-```
+### Linux (Arch / CachyOS), without CMake
+```sh
 sudo pacman -S gcc gtk4 pkgconf
-gcc -O2 -Wall bench_gui.c et5410.c rd6018.c modbus_rtu.c serial_port.c \
+gcc -O2 -Wall bench_gui.c et5410.c rd6018.c modbus_rtu.c modbus_tcp.c serial_port.c tcp_port.c \
     -o bench-gui $(pkg-config --cflags --libs gtk4)
 ```
-В fish версии старше 3.4 вместо `$(...)` пиши `(...)`.
+On fish older than 3.4 use `(...)` instead of `$(...)`.
 
-Консольная утилита:
-```
-gcc -O2 -Wall rdtest.c rd6018.c modbus_rtu.c serial_port.c -o rdtest
+Console utility:
+```sh
+gcc -O2 -Wall rdtest.c rd6018.c modbus_rtu.c modbus_tcp.c serial_port.c tcp_port.c -o rdtest
 ```
 
-### Windows (MSYS2, оболочка UCRT64)
-```
+### Windows (MSYS2, UCRT64 shell)
+```sh
 pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-pkgconf
-gcc -O2 -Wall bench_gui.c et5410.c rd6018.c modbus_rtu.c serial_port.c \
+gcc -O2 -Wall bench_gui.c et5410.c rd6018.c modbus_rtu.c modbus_tcp.c serial_port.c tcp_port.c \
     -o bench-gui.exe $(pkg-config --cflags --libs gtk4) -mwindows
 ```
-Без `-mwindows` у программы будет консоль. Это удобно для отладки, см. ниже.
+Without `-mwindows` the program keeps a console, which is handy for debugging (see below).
 
-Чтобы программа запускалась вне MSYS2, рядом с `.exe` нужны DLL из `/ucrt64/bin`. Список покажет `ldd bench-gui.exe | grep ucrt64`. Бандл собирается так же, как для ET5410.
+The TCP code uses Winsock. GTK usually pulls in `ws2_32` through its own dependencies, but if the linker complains about `WSAStartup`, append `-lws2_32`. For building `rdtest` on Windows (no GTK), `-lws2_32` is always required.
 
-## Иконка и ярлык
+To run the program outside MSYS2, the DLLs from `/ucrt64/bin` must sit next to the `.exe`. List them with `ldd bench-gui.exe | grep ucrt64`.
 
-Иконка лежит в `icons/`: `bench.svg`, PNG 16…256 и `bench.ico` для Windows. ID иконки и приложения — `org.kirill.bench`.
+## Icon and launcher
 
-**Linux:** собрать, затем запустить `./install-linux.sh`. Скрипт кладёт программу в `~/.local/bin`, иконки в `~/.local/share/icons/hicolor` и ярлык `org.kirill.bench.desktop` в меню приложений. Под Wayland окно связывается с ярлыком по ID приложения, поэтому имя `.desktop`-файла должно совпадать с ID.
+The icon lives in `icons/`: `bench.svg`, PNG 16…256, and `bench.ico` for Windows. The icon and application ID is `org.kirill.bench`.
 
-**Windows:** иконка вшивается в `.exe` при сборке:
-```
+**Linux:** build, then run `./install-linux.sh`. The script puts the program in `~/.local/bin`, the icons in `~/.local/share/icons/hicolor`, and the launcher `org.kirill.bench.desktop` into the applications menu. On Wayland the window is matched to the launcher by the application ID, so the `.desktop` file name must match the ID.
+
+**Windows:** the icon is baked into the `.exe` at build time:
+```sh
 windres bench.rc -O coff -o bench_res.o
-gcc -O2 -Wall bench_gui.c et5410.c rd6018.c modbus_rtu.c serial_port.c bench_res.o \
+gcc -O2 -Wall bench_gui.c et5410.c rd6018.c modbus_rtu.c modbus_tcp.c serial_port.c tcp_port.c bench_res.o \
     -o bench-gui.exe $(pkg-config --cflags --libs gtk4) -mwindows
 ```
-Ярлык: правый клик по `bench-gui.exe` → «Отправить» → «Рабочий стол (создать ярлык)».
+Shortcut: right-click `bench-gui.exe` → "Send to" → "Desktop (create shortcut)".
 
-## Запуск
+## Running
 
-```
+```sh
 ./bench-gui
 ```
-Порты ищутся сами:
-- Linux: перебираются `/dev/ttyUSB*` и `/dev/ttyACM*`;
-- Windows: COM1…COM64, существующие порты определяются через `QueryDosDevice` без открытия.
+Ports are discovered automatically:
+- Linux: `/dev/ttyUSB*` and `/dev/ttyACM*` are scanned;
+- Windows: COM1…COM64, existing ports are detected via `QueryDosDevice` without opening them.
 
-Как опознаются приборы:
-- RD6018 — по ответу на Modbus-чтение регистра 0 (ID модели **60181**) на 115200;
-- ET5410A+ — по ответу на `*IDN?` (строка содержит `ET54`) на 9600.
+How the instruments are identified:
+- RD6018 — by the reply to a Modbus read of register 0 (model ID **60181**) at 115200;
+- ET5410A+ — by the reply to `*IDN?` (the string contains `ET54`) at 9600.
 
-Порт, уже занятый одним прибором, при поиске второго не трогается. Отсутствующий прибор ищется заново сразу при подключении нового USB-порта и не чаще раза в 5 с, если набор портов не менялся.
+A port already taken by one instrument is left alone while the other is being searched for. A missing instrument is searched for again as soon as a new USB port appears, and no more than once every 5 s if the set of ports has not changed.
 
-### Переменные окружения
+**Wi-Fi (RD6018).** The window has a "Wi-Fi host" field and a list of remembered addresses. A non-empty host means a Modbus TCP connection (port 502) through a gateway (riden-dongle); an empty field means USB.
 
-| Переменная | Что делает |
+### Environment variables
+
+| Variable | Effect |
 |---|---|
-| `ET5410_DEV` | порт нагрузки вручную (`/dev/ttyUSB1`, `COM5`) |
-| `RD6018_DEV` | порт источника вручную |
-| `ET5410_DEBUG=1` | печать обмена с нагрузкой в stderr |
-| `RD6018_DEBUG=1` | печать кадров Modbus в stderr |
+| `ET5410_DEV` | load port, set manually (`/dev/ttyUSB1`, `COM5`) |
+| `RD6018_DEV` | source port, set manually |
+| `ET5410_DEBUG=1` | print the exchange with the load to stderr |
+| `RD6018_DEBUG=1` | print Modbus frames to stderr |
+| `ET5410_SCPI=1` | show the manual SCPI input field |
 
 Linux: `ET5410_DEBUG=1 ./bench-gui`
-Windows (cmd): `set RD6018_DEBUG=1` и `bench-gui.exe` (собранный без `-mwindows`)
+Windows (cmd): `set RD6018_DEBUG=1` then `bench-gui.exe` (built without `-mwindows`)
 
 ### rdtest
 
 ```
-./rdtest [порт]                 статус
-./rdtest [порт] set <В> <А>     уставка
-./rdtest [порт] on | off        выход
-./rdtest [порт] prot <В> <А>    OVP / OCP
-./rdtest [порт] speed [N]       N опросов подряд, замер скорости
+./rdtest [port]                 status
+./rdtest [port] set <V> <A>     setpoint
+./rdtest [port] on | off        output
+./rdtest [port] prot <V> <A>    OVP / OCP
+./rdtest [port] speed [N]       N polls in a row, speed measurement
 ```
-Порт по умолчанию — `/dev/ttyUSB0` / `COM3` или `RD6018_DEV`.
+The default port is `/dev/ttyUSB0` / `COM3`, or `RD6018_DEV`.
+Over the network: set `RD6018_HOST` (the gateway address), and `rdtest` uses Modbus TCP on port 502 instead of USB.
 
-## Таблица и CSV
+## Table and CSV
 
-Строка добавляется кнопкой «Снять строку» и автоматически в конце каждого шага нагрузочного теста.
-CSV сохраняется в домашнюю папку как `bench_log_ГГГГММДД_ЧЧММСС.csv`. Разделитель `;`, десятичная точка. Столбцы:
+A row is added with the "Take row" button and automatically at the end of each load-test step.
+The CSV is saved into the home folder as `bench_log_YYYYMMDD_HHMMSS.csv`. Separator `;`, decimal point. Columns:
 ```
 N;time;U_load_V;I_load_A;P_load_W;U_src_V;I_src_A;P_src_W;eff_pct;note
 ```
-Если прибор не на связи, его ячейки пустые.
+If an instrument is offline, its cells are empty.
 
-КПД считается, только когда оба прибора на связи, выход Riden включён и источник отдаёт больше 0,05 Вт. Riden меряет на своих клеммах, а нагрузка — на своих, поэтому в КПД входят и потери в проводах. Если нагрузка подключена к Riden напрямую, КПД покажет как раз эти потери.
+Efficiency is computed only when both instruments are online, the Riden output is on, and the source delivers more than 0.05 W. The Riden measures at its own terminals and the load at its own, so wiring losses are included in the efficiency. If the load is wired to the Riden directly, the efficiency reflects exactly those losses.
 
-## Протоколы
+## Protocols
 
 ### ET5410A+
-| Команда | Ответ / действие |
+| Command | Reply / action |
 |---|---|
-| `*IDN?` | `ET5410A+ <серийный> <версии>` |
+| `*IDN?` | `ET5410A+ <serial> <versions>` |
 | `MEAS:ALL?` | `R <I> <V> <P> <R>` |
-| `CH:MODE CC\|CV\|CP\|CR` | режим |
-| `CURR:CC`, `VOLT:CV`, `POWE:CP`, `RESI:CR` `<значение>` | уставка |
-| `CH:SW ON\|OFF` | вход |
-| `LOAD:CRANge HIGH\|LOW`, `LOAD:CRANge?` | диапазон тока |
+| `CH:MODE CC\|CV\|CP\|CR` | mode |
+| `CURR:CC`, `VOLT:CV`, `POWE:CP`, `RESI:CR` `<value>` | setpoint |
+| `CH:SW ON\|OFF` | input |
+| `LOAD:CRANge HIGH\|LOW`, `LOAD:CRANge?` | current range |
 | `LOAD:Sense ON\|OFF` | Sense |
-| `LOAD:ABNO?` | статус защит (`NONE` — норма) |
-| `SYST:LOCA` | возврат в ручной режим |
+| `LOAD:ABNO?` | protection status (`NONE` — OK) |
+| `SYST:LOCA` | return to manual mode |
 
-На управляющие команды прибор отвечает строкой с `success`. Если ответа нет, команда повторяется один раз (на CH340 изредка теряются байты).
+The instrument answers control commands with a string containing `success`. If there is no reply, the command is retried once (the CH340 occasionally drops bytes).
 
-### RD6018 (Modbus RTU, holding-регистры, big-endian)
-| Рег. | Что | Масштаб |
+### RD6018 (Modbus, holding registers, big-endian)
+| Reg. | What | Scale |
 |---|---|---|
-| 0 | модель (60181) | — |
-| 1–2 | серийный номер, u32 | — |
-| 3 | прошивка (139 = 1.39) | — |
-| 4 / 5 | знак / температура | °C |
+| 0 | model (60181) | — |
+| 1–2 | serial number, u32 | — |
+| 3 | firmware (139 = 1.39) | — |
+| 4 / 5 | sign / temperature | °C |
 | 8 / 9 | V-SET / I-SET | /100 |
 | 10 / 11 | V-OUT / I-OUT | /100 |
 | 13 | P-OUT | /100 |
 | 14 | V-IN | /100 |
-| 16 | защита: 0 нет, 1 OVP, 2 OCP | — |
+| 16 | protection: 0 none, 1 OVP, 2 OCP | — |
 | 17 | 0 = CV, 1 = CC | — |
-| 18 | выход 0/1 | — |
-| 19 | ячейка памяти | — |
+| 18 | output 0/1 | — |
+| 19 | memory preset | — |
 | 82 / 83 | OVP / OCP | /100 |
 
-Статус читается одним запросом (регистры 4–19). На UniSoft V1.39.1p это около 110 запросов в секунду, на штатной прошивке меньше 10. GUI опрашивает источник 4 раза в секунду, нагрузку — 2 раза.
+Status is read in a single request (registers 4–19). On UniSoft V1.39.1p that is about 110 requests per second, under 10 on stock firmware. The GUI polls the source 4 times per second and the load twice. USB uses Modbus RTU, the network uses Modbus TCP (MBAP header); the register set is the same.
 
-## Если что-то не работает
+## If something doesn't work
 
-- **Прибор не определяется системой вообще** (в `dmesg` при подключении пусто). Проверь кабель: многие кабели micro-USB только для зарядки, без линий данных.
-- **Linux: порт есть, но не открывается.** Добавь себя в группу порта и перелогинься:
-  `sudo usermod -aG uucp $USER` (Arch / CachyOS; в Debian / Ubuntu группа `dialout`).
-- **Linux: порт появляется и сразу пропадает.** Порт перехватывает `brltty` или ModemManager.
-- **Windows: прибор не находится.** Порт занят другой программой (штатный софт Riden, DC Load). Закрой её.
-- **Нагрузка в CC «качает» источник в CC.** Это не ошибка программы: два регулятора тока работают друг против друга, такая пара неустойчива. Для проверки ограничения тока источника ставь нагрузку в CR.
-- **Нужно увидеть обмен** — запусти с `ET5410_DEBUG=1` / `RD6018_DEBUG=1`.
+- **The instrument isn't detected by the system at all** (nothing in `dmesg` on plug-in). Check the cable: many micro-USB cables are charge-only, with no data lines.
+- **Linux: the port exists but won't open.** Add yourself to the port's group and log back in:
+  `sudo usermod -aG uucp $USER` (Arch / CachyOS; on Debian / Ubuntu the group is `dialout`).
+- **Linux: the port appears and immediately disappears.** `brltty` or ModemManager is grabbing it.
+- **Windows: the instrument isn't found.** The port is busy with another program (Riden's stock software, DC Load). Close it.
+- **Wi-Fi: the RD6018 won't connect.** Check that the gateway (riden-dongle) is reachable (`ping`), is listening on port 502, and that the instrument is attached to it. The host goes into the "Wi-Fi host" field.
+- **The load in CC "pumps" the source in CC.** This is not a program bug: two current regulators working against each other are an unstable pair. To test the source's current limit, put the load in CR.
+- **To see the exchange** — run with `ET5410_DEBUG=1` / `RD6018_DEBUG=1`.
 
-## Заметки по ET5410A+
+## ET5410A+ notes
 
-- Пороги защит задаются только командами SCPI, в меню их нет: `CURR:IMAX` (ток), `POWE:PMAX` (мощность), `VOLT:VMAX` (напряжение). Запрос — та же команда с `?`.
-- У `CURR:IMAX` два значения, для точного и грубого диапазона: команда действует на текущий диапазон. Прибор их запоминает.
-- Пределы у A+ меньше, чем в описании протокола для ET5410: `CURR:IMAX` до 42 А в грубом диапазоне и до 3,1 А в точном, `POWE:PMAX` 400 Вт.
-- Флаг `LOAD:ABNO?` (`OC`, `OP`, `OV`, `OT`, `LRV`) держится до выключения прибора. `CH:SW ON/OFF` его не сбрасывает.
-- На неизвестную команду прибор отвечает `cmd err`.
-- Состояние входа можно запросить командой `CH:SW?` (ответ `ON` или `OFF`).
+- Protection thresholds are set only by SCPI commands, there is no menu for them: `CURR:IMAX` (current), `POWE:PMAX` (power), `VOLT:VMAX` (voltage). Query with the same command plus `?`.
+- `CURR:IMAX` has two values, for the fine and coarse ranges: the command acts on the current range. The instrument remembers them.
+- The A+ limits are lower than the ET5410 protocol description: `CURR:IMAX` up to 42 A on the coarse range and 3.1 A on the fine range, `POWE:PMAX` 400 W.
+- The `LOAD:ABNO?` flag (`OC`, `OP`, `OV`, `OT`, `LRV`) holds until the instrument is powered off. `CH:SW ON/OFF` does not clear it.
+- The instrument answers an unknown command with `cmd err`.
+- The input state can be queried with `CH:SW?` (reply `ON` or `OFF`).
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).

@@ -7,12 +7,11 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTK4 REQUIRED IMPORTED_TARGET gtk4)
 add_library(benchdev STATIC
-    et5410.c rd6018.c modbus_rtu.c modbus_tcp.c serial_port.c tcp_port.c
-    tcp_port.h)
+    et5410.c rd6018.c modbus_rtu.c modbus_tcp.c serial_port.c tcp_port.c)
 target_compile_options(benchdev PRIVATE -Wall -Wextra)
 
 add_executable(bench-gui bench_gui.c)
-target_link_libraries(bench-gui PRIVATE benchdev PkgConfig::GTK4 m)
+target_link_libraries(bench-gui PRIVATE benchdev PkgConfig::GTK4)
 target_compile_options(bench-gui PRIVATE -Wall -Wextra)
 
 add_executable(rdtest rdtest.c)
